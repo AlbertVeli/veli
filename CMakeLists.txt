@@ -38,45 +38,57 @@ else()
     add_subdirectory(external/box2d EXCLUDE_FROM_ALL)
 endif()
 
-# These libraries become required as their game features are implemented.
+# Unix packages commonly provide .pc files, while Windows toolchains
+# often provide only CMake config packages.
 if(PkgConfig_FOUND)
-    foreach(module IN ITEMS SDL2_image SDL2_mixer SDL2_ttf libsidplayfp)
-        pkg_check_modules(${module} QUIET ${module})
-        if(NOT ${module}_FOUND)
-            message(STATUS "Missing optional dependency: ${module}")
-        endif()
-    endforeach()
+    pkg_check_modules(SDL2 QUIET IMPORTED_TARGET sdl2)
+    pkg_check_modules(CJSON QUIET IMPORTED_TARGET libcjson>=1.7.13)
 endif()
-
-if(NOT PkgConfig_FOUND)
-    message(FATAL_ERROR "pkg-config is required to locate SDL2 and cJSON")
+if(TARGET PkgConfig::SDL2)
+    set(veli_sdl PkgConfig::SDL2)
+else()
+    find_package(SDL2 CONFIG REQUIRED)
+    set(veli_sdl SDL2::SDL2)
 endif()
-pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-pkg_check_modules(CJSON REQUIRED IMPORTED_TARGET libcjson>=1.7.13)
+if(TARGET PkgConfig::CJSON)
+    set(veli_json PkgConfig::CJSON)
+else()
+    find_package(cJSON 1.7.13 CONFIG REQUIRED)
+    if(TARGET cjson)
+        set(veli_json cjson)
+    else()
+        set(veli_json cjson-static)
+    endif()
+endif()
 
 # Simulation core: no SDL, so tests can run headless.
 add_library(veli_core STATIC src/game.c src/params.c src/sim.c src/spline.c src/terrain.c src/tiled.c)
 target_include_directories(veli_core PUBLIC src)
-target_link_libraries(veli_core PUBLIC box2d::box2d PRIVATE PkgConfig::CJSON)
+target_link_libraries(veli_core PUBLIC box2d::box2d PRIVATE ${veli_json})
+if(NOT TARGET PkgConfig::CJSON)
+    target_compile_definitions(veli_core PRIVATE VELI_CJSON_SUBDIR)
+endif()
 if(NOT MSVC)
     target_link_libraries(veli_core PUBLIC m)
 endif()
 
 add_executable(veli src/main.c)
-target_link_libraries(veli PRIVATE veli_core PkgConfig::SDL2)
+target_link_libraries(veli PRIVATE veli_core ${veli_sdl})
 
 # Read the source map directly during development and locate installed data
 # relative to the executable so staged installs remain relocatable.
 file(RELATIVE_PATH map_dir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/veli/assets/maps")
 target_compile_definitions(veli PRIVATE
     VELI_BUILD_DIR="$<TARGET_FILE_DIR:veli>/"
-    VELI_SOURCE_MAP="${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.json"
-    VELI_INSTALLED_MAP="${map_dir}/demo.json")
+    VELI_SOURCE_MAP="${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj"
+    VELI_DEFAULT_MAP="${CMAKE_INSTALL_FULL_DATADIR}/veli/assets/maps/test-cave.tmj"
+    VELI_INSTALLED_MAP="${map_dir}/test-cave.tmj")
 
 function(veli_target_defaults target)
     set_target_properties(${target} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
     if(MSVC)
-        target_compile_options(${target} PRIVATE /W4 $<$<BOOL:${VELI_WERROR}>:/WX>)
+        target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(${target} PRIVATE /utf-8 /W4 $<$<BOOL:${VELI_WERROR}>:/WX>)
     else()
         target_compile_options(${target} PRIVATE -W -Wall $<$<BOOL:${VELI_WERROR}>:-Werror>)
     endif()
@@ -88,7 +100,8 @@ if(BUILD_TESTING)
     add_executable(test_sim tests/test_sim.c)
     target_link_libraries(test_sim PRIVATE veli_core)
     veli_target_defaults(test_sim)
-    add_test(NAME sim COMMAND test_sim "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.json")
+    add_test(NAME coasting COMMAND test_sim --coasting)
+    add_test(NAME sim COMMAND test_sim "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.tmj")
 
     add_executable(test_spline tests/test_spline.c)
     target_link_libraries(test_spline PRIVATE veli_core)
@@ -96,16 +109,16 @@ if(BUILD_TESTING)
     add_test(NAME spline COMMAND test_spline)
 
     add_executable(test_tiled tests/test_tiled.c)
-    target_link_libraries(test_tiled PRIVATE veli_core PkgConfig::CJSON)
+    target_link_libraries(test_tiled PRIVATE veli_core)
     veli_target_defaults(test_tiled)
     add_test(NAME tiled COMMAND test_tiled "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj")
 
     # The dummy video driver lets the full game loop run without a display.
-    add_test(NAME smoke COMMAND veli --frames 120)
+    add_test(NAME smoke COMMAND veli --frames 120 --map "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.tmj")
     add_test(NAME smoke_spline
-             COMMAND veli --frames 120 --map "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/spline-demo.json")
+             COMMAND veli --frames 120 --map "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/spline-demo.tmj")
     add_test(NAME smoke_cave
-             COMMAND veli --frames 120 --map "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj")
+             COMMAND veli --frames 120)
     set_tests_properties(smoke smoke_spline smoke_cave PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 endif()
 install(TARGETS veli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

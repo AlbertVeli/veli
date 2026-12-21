@@ -18,6 +18,8 @@
     X(chassis_density, 300.0f, 0.01, 10000, "chassis density, kg/m^2")                 \
     X(wheel_radius, 0.35f, 0.01, 10, "wheel radius, m")                                \
     X(wheel_density, 50.0f, 0.01, 10000, "wheel density, kg/m^2")                      \
+    X(air_drag, 0.001f, 0, 1, "quadratic drag acceleration coefficient, 1/m")         \
+    X(rolling_resistance, 0.008f, 0, 1, "tyre rolling resistance coefficient")         \
     X(wheel_friction, 1.0f, 0, 100, "tyre friction coefficient")                       \
     X(wheel_base_half, 0.55f, 0.01, 10, "wheel axle x offset from chassis centre, m")  \
     X(wheel_anchor_y, -0.25f, -10, 10, "suspension anchor y offset from chassis, m")   \
@@ -31,6 +33,7 @@
     X(motor_torque, 450.0f, 0, 100000, "rear wheel maximum motor torque, N*m")         \
     X(brake_torque, 450.0f, 0, 100000, "maximum braking torque per wheel, N*m")        \
     X(air_torque, 90.0f, 0, 100000, "chassis torque from lean input in the air, N*m")  \
+    X(severe_impact_speed, 12.0f, 4.01, 1000, "flip cutoff for impacts, m/s")         \
     X(glide_strength, 0.95f, 0, 1, "fraction of gravity cancelled upside down")        \
     X(ground_friction, 0.9f, 0, 100, "terrain friction coefficient")
 

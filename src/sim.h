@@ -42,14 +42,12 @@ typedef struct veli_sim {
     float min_x, max_x;
     // Falling outside this box costs a life and restores the checkpoint.
     float bounds_min_x, bounds_max_x, bounds_min_y;
+    bool flips_blocked; // A crash ends stunt scoring until a safe landing.
     float air_rotation;
     unsigned int flips;
     unsigned long last_flip_step;
     bool touching_roof;
     unsigned long last_wall_hit_step;
-    b2ShapeId roof;
-    b2ChainId roof_chains[VELI_MAX_CONTOURS];
-    int roof_chain_count;
     b2ShapeId helmet;
     veli_params params;
     b2WorldId world;
@@ -66,6 +64,7 @@ typedef struct veli_sim {
 } veli_sim;
 
 #define VELI_ROOF_CATEGORY 2u
+#define VELI_UNDERSIDE_CATEGORY 4u
 
 // Terrain is an open polyline, left to right. spawn_angle is in radians.
 bool veli_sim_init(veli_sim *sim, const veli_params *params,

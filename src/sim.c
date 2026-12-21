@@ -28,6 +28,7 @@ static b2BodyId create_wheel(const veli_sim *sim, b2Vec2 chassis_pos,
     sd.enableHitEvents = true;
     sd.density = p->wheel_density;
     sd.material.friction = p->wheel_friction;
+    sd.material.rollingResistance = p->rolling_resistance;
     b2Circle circle = {{0.0f, 0.0f}, p->wheel_radius};
     b2CreateCircleShape(body, &sd, &circle);
     return body;
@@ -67,10 +68,6 @@ static void add_helmet(veli_sim *sim);
 static bool add_chain(veli_sim *sim, const b2Vec2 *points, int count, bool closed,
                       veli_solid_side solid, bool roof)
 {
-    if (count < (closed ? 3 : 2) ||
-        (roof && sim->roof_chain_count == VELI_MAX_CONTOURS)) {
-        return false;
-    }
     b2Vec2 *pts = malloc((size_t)count * sizeof *pts);
     if (!pts) {
         return false;
@@ -97,6 +94,9 @@ static bool add_chain(veli_sim *sim, const b2Vec2 *points, int count, bool close
     }
     b2ChainId chain = b2CreateChain(sim->ground, &cd);
     free(pts);
+    if (B2_IS_NULL(chain)) {
+        return false;
+    }
     if (closed && !roof) {
         // The right-hand normal points down on left-to-right segments.
         // Let the helmet hit these without treating the road above as a roof.
@@ -109,14 +109,11 @@ static bool add_chain(veli_sim *sim, const b2Vec2 *points, int count, bool close
             b2Segment edge = b2Shape_GetChainSegment(segments[i]).segment;
             if (edge.point2.x > edge.point1.x) {
                 b2Filter filter = cd.filter;
-                filter.categoryBits = VELI_ROOF_CATEGORY;
+                filter.categoryBits = VELI_UNDERSIDE_CATEGORY;
                 b2Shape_SetFilter(segments[i], filter);
             }
         }
         free(segments);
-    }
-    if (roof) {
-        sim->roof_chains[sim->roof_chain_count++] = chain;
     }
     return true;
 }
@@ -131,7 +128,6 @@ static bool init_world(veli_sim *sim, const veli_params *params, b2Vec2 spawn,
                       .lives = VELI_MAX_LIVES, .health = VELI_MAX_HEALTH};
 
     sim->min_x = sim->max_x = spawn.x;
-    veli_game_reset(&sim->game, spawn.x, max_x);
     sim->bounds_min_x = min_x - VELI_BOUNDS_MARGIN;
     sim->bounds_max_x = max_x + VELI_BOUNDS_MARGIN;
     sim->bounds_min_y = min_y - VELI_BOUNDS_MARGIN;
@@ -175,7 +171,7 @@ bool veli_sim_init(veli_sim *sim, const veli_params *params,
                    const b2Vec2 *terrain, int terrain_count, b2Vec2 spawn,
                    float spawn_angle)
 {
-    if (terrain_count < 2) {
+    if (!veli_chain_valid(terrain, terrain_count, false)) {
         return false;
     }
     float min_x = terrain[0].x, max_x = min_x, min_y = terrain[0].y;
@@ -191,6 +187,7 @@ bool veli_sim_init(veli_sim *sim, const veli_params *params,
         b2DestroyWorld(sim->world);
         return false;
     }
+    veli_game_reset(&sim->game, spawn.x, max_x);
     create_bike(sim, spawn, spawn_angle);
     return true;
 }
@@ -228,6 +225,8 @@ bool veli_sim_init_map(veli_sim *sim, const veli_params *params,
             return false;
         }
     }
+    // The jump shortcut changes the checkpoint only.
+    veli_game_reset(&sim->game, map->spawn.x, map->turnaround_x);
     sim->stations = map->stations;
     create_bike(sim, spawn, spawn_angle);
     add_helmet(sim);
@@ -246,7 +245,7 @@ static void add_helmet(veli_sim *sim)
 {
     // Keep the helmet out of suspension and ground contacts.
     b2ShapeDef sd = b2DefaultShapeDef();
-    sd.filter.maskBits = VELI_ROOF_CATEGORY;
+    sd.filter.maskBits = VELI_ROOF_CATEGORY | VELI_UNDERSIDE_CATEGORY;
     sd.density = 0;
     b2Circle helmet = veli_helmet(sim, 0);
     sim->helmet = b2CreateCircleShape(sim->chassis, &sd, &helmet);
@@ -256,7 +255,7 @@ void veli_sim_add_roof(veli_sim *sim, b2Segment roof)
 {
     b2ShapeDef sd = b2DefaultShapeDef();
     sd.filter.categoryBits = VELI_ROOF_CATEGORY;
-    sim->roof = b2CreateSegmentShape(sim->ground, &sd, &roof);
+    b2CreateSegmentShape(sim->ground, &sd, &roof);
     add_helmet(sim);
 }
 
@@ -294,7 +293,9 @@ static bool interacting(const b2ContactData *contacts, int count)
     return false;
 }
 
-static bool body_contact(b2BodyId body, bool require_support)
+typedef enum { CONTACT_ANY, CONTACT_SUPPORT, CONTACT_ROOF } contact_kind;
+
+static bool body_contact(b2BodyId body, contact_kind kind, b2ShapeId helmet)
 {
     int capacity = b2Body_GetContactCapacity(body);
     if (capacity <= 0) {
@@ -313,7 +314,16 @@ static bool body_contact(b2BodyId body, bool require_support)
         if (!interacting(c, 1)) {
             continue;
         }
-        if (require_support) {
+        if (kind == CONTACT_ROOF) {
+            bool is_a = B2_ID_EQUALS(b2Shape_GetBody(c->shapeIdA), body);
+            b2ShapeId bike = is_a ? c->shapeIdA : c->shapeIdB;
+            b2ShapeId other = is_a ? c->shapeIdB : c->shapeIdA;
+            // Only helmet strikes count on the underside of a rideable slab.
+            if (!B2_ID_EQUALS(bike, helmet) &&
+                !(b2Shape_GetFilter(other).categoryBits & VELI_ROOF_CATEGORY)) {
+                continue;
+            }
+        } else if (kind == CONTACT_SUPPORT) {
             // Box2D's normal points from A to B. Walls cannot support a wheel.
             bool is_a = B2_ID_EQUALS(b2Shape_GetBody(c->shapeIdA), body);
             float up = is_a ? -c->manifold.normal.y : c->manifold.normal.y;
@@ -332,56 +342,41 @@ static bool body_contact(b2BodyId body, bool require_support)
 
 static bool body_touching(b2BodyId body)
 {
-    return body_contact(body, false);
+    return body_contact(body, CONTACT_ANY, b2_nullShapeId);
 }
 
-static bool shape_touching(b2ShapeId shape)
+static bool hit_wall(veli_sim *sim, bool roof_or_inverted)
 {
-    // Chassis, helmet and both wheels can touch the same segment.
-    b2ContactData contacts[4];
-    int n = b2Shape_GetContactData(shape, contacts, 4);
-    return interacting(contacts, n);
-}
-
-static bool hit_wall(veli_sim *sim)
-{
-    // One crash can generate several wheel and chassis hits over a few steps.
-    if (sim->last_wall_hit_step &&
-        sim->steps - sim->last_wall_hit_step < 0.25f * sim->params.physics_hz) {
-        return false;
-    }
+    bool wall = false;
     b2ContactEvents events = b2World_GetContactEvents(sim->world);
     for (int i = 0; i < events.hitCount; i++) {
         const b2ContactHitEvent *hit = &events.hitEvents[i];
-        // Only count impacts against steep terrain faces.
-        if (fabsf(hit->normal.x) >= 0.9f &&
-            (B2_ID_EQUALS(b2Shape_GetBody(hit->shapeIdA), sim->ground) ||
-             B2_ID_EQUALS(b2Shape_GetBody(hit->shapeIdB), sim->ground))) {
-            sim->last_wall_hit_step = sim->steps;
-            return true;
+        if (!B2_ID_EQUALS(b2Shape_GetBody(hit->shapeIdA), sim->ground) &&
+            !B2_ID_EQUALS(b2Shape_GetBody(hit->shapeIdB), sim->ground)) {
+            continue;
+        }
+        // Check every impact, even while repeated wall damage is suppressed.
+        bool steep = fabsf(hit->normal.x) >= 0.9f;
+        wall |= steep;
+        if (hit->approachSpeed >= sim->params.severe_impact_speed &&
+            (steep || roof_or_inverted)) {
+            sim->flips_blocked = true;
         }
     }
-    return false;
+    if (!wall || (sim->last_wall_hit_step &&
+        sim->steps - sim->last_wall_hit_step < 0.25f * sim->params.physics_hz)) {
+        return false;
+    }
+    sim->last_wall_hit_step = sim->steps;
+    return true;
 }
 
 static bool roof_touching(const veli_sim *sim)
 {
-    if (B2_IS_NON_NULL(sim->helmet) && shape_touching(sim->helmet)) {
-        return true;
-    }
-    if (B2_IS_NON_NULL(sim->roof) && shape_touching(sim->roof)) {
-        return true;
-    }
-    for (int i = 0; i < sim->roof_chain_count; i++) {
-        b2ShapeId segments[VELI_MAX_CONTOUR_POINTS];
-        int n = b2Chain_GetSegments(sim->roof_chains[i], segments, VELI_MAX_CONTOUR_POINTS);
-        for (int j = 0; j < n; j++) {
-            if (b2Shape_GetContactCapacity(segments[j]) > 0 && shape_touching(segments[j])) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return B2_IS_NON_NULL(sim->helmet) &&
+           (body_contact(sim->chassis, CONTACT_ROOF, sim->helmet) ||
+            body_contact(sim->wheel_front, CONTACT_ROOF, sim->helmet) ||
+            body_contact(sim->wheel_rear, CONTACT_ROOF, sim->helmet));
 }
 
 bool veli_sim_is_airborne(const veli_sim *sim)
@@ -453,19 +448,34 @@ static bool recover_bike(veli_sim *sim)
     return true;
 }
 
-static void apply_glide(const veli_sim *sim)
+static void apply_air_forces(const veli_sim *sim, bool airborne)
 {
     const veli_params *p = &sim->params;
-    float lift = veli_glide_lift_factor(b2Body_GetRotation(sim->chassis),
-                                        p->glide_strength);
-    if (lift <= 0.0f) {
+    float lift = airborne ? veli_glide_lift_factor(b2Body_GetRotation(sim->chassis),
+                                                  p->glide_strength) : 0;
+    if (lift == 0 && p->air_drag == 0) {
         return;
     }
-    const b2BodyId bodies[] = {sim->chassis, sim->wheel_rear,
-                               sim->wheel_front};
+
+    // Use the velocity of the whole bike so drag doesn't damp flips or suspension.
+    const b2BodyId bodies[] = {sim->chassis, sim->wheel_rear, sim->wheel_front};
+    b2Vec2 acceleration = {0, p->gravity * lift};
+    if (p->air_drag > 0) {
+        float mass = 0;
+        b2Vec2 momentum = b2Vec2_zero;
+        for (size_t i = 0; i < sizeof bodies / sizeof *bodies; i++) {
+            float m = b2Body_GetMass(bodies[i]);
+            mass += m;
+            momentum = b2MulAdd(momentum, m, b2Body_GetLinearVelocity(bodies[i]));
+        }
+        b2Vec2 v = b2MulSV(1.0f / mass, momentum);
+        // Cap the drag impulse at the current momentum for extreme settings.
+        float drag = fminf(p->air_drag * b2Length(v), p->physics_hz);
+        acceleration = b2MulSub(acceleration, drag, v);
+    }
     for (size_t i = 0; i < sizeof bodies / sizeof *bodies; i++) {
-        b2Vec2 force = {0.0f, b2Body_GetMass(bodies[i]) * p->gravity * lift};
-        b2Body_ApplyForceToCenter(bodies[i], force, true);
+        b2Vec2 force = b2MulSV(b2Body_GetMass(bodies[i]), acceleration);
+        b2Body_ApplyForceToCenter(bodies[i], force, false);
     }
 }
 
@@ -481,7 +491,7 @@ static void update_score(veli_sim *sim, bool airborne, b2Rot before)
     sim->min_x = fminf(sim->min_x, x);
     sim->max_x = fmaxf(sim->max_x, x);
 
-    if (!airborne) {
+    if (!airborne || sim->flips_blocked) {
         sim->air_rotation = 0;
         return;
     }
@@ -514,6 +524,7 @@ static void respawn(veli_sim *sim)
     reset_body(sim->wheel_front, cp->front, cp->chassis.q);
     reset_body(sim->wheel_rear, cp->rear, cp->chassis.q);
     sim->refueling = false;
+    sim->flips_blocked = false;
     sim->air_rotation = 0;
     sim->touching_roof = false;
     sim->last_wall_hit_step = 0;
@@ -546,7 +557,7 @@ static void apply_ground_lean(veli_sim *sim, const veli_input *in, float throttl
 
     b2Rot rot = b2Body_GetRotation(sim->chassis);
     b2BodyId support = braking ? sim->wheel_front : sim->wheel_rear;
-    if (rot.c < 0.7f || !body_contact(support, true)) {
+    if (rot.c < 0.7f || !body_contact(support, CONTACT_SUPPORT, b2_nullShapeId)) {
         return;
     }
     float strength = throttle;
@@ -610,11 +621,11 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
     if (airborne) {
         b2Body_ApplyTorque(sim->chassis,
                            sim->direction * p->air_torque * in->lean, true);
-        apply_glide(sim);
     } else {
         apply_ground_lean(sim, in, throttle);
     }
 
+    apply_air_forces(sim, airborne);
     float previous_x = b2Body_GetPosition(sim->chassis).x;
     b2World_Step(sim->world, 1.0f / p->physics_hz, (int)p->substeps);
     sim->steps++;
@@ -625,7 +636,6 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
         }
         return;
     }
-    update_score(sim, airborne, before);
 
     b2Vec2 pos = b2Body_GetPosition(sim->chassis);
     sim->refueling = (in->throttle == 0 || in->brake > 0) && stopped_at_pump(sim, pos);
@@ -638,18 +648,23 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
     bool roof = roof_touching(sim);
     bool inverted = !roof && b2Body_GetRotation(sim->chassis).c < -0.5f &&
                     body_touching(sim->chassis);
-    if (hit_wall(sim) || (roof && !sim->touching_roof) ||
-        (inverted && !sim->inverted_steps)) {
+    bool wall = hit_wall(sim, roof || inverted);
+    bool damage = wall || (roof && !sim->touching_roof) ||
+                  (inverted && !sim->inverted_steps);
+    if (damage) {
         sim->health -= VELI_DAMAGE;
         if (sim->health <= 0) {
             lose_life(sim);
         }
     }
+    update_score(sim, airborne, before);
     if (sim->health) {
         veli_game_update(&sim->game, previous_x, pos.x, 1.0f / p->physics_hz);
-        if (!roof && b2Body_GetRotation(sim->chassis).c >= 0.5f &&
-            body_contact(sim->wheel_rear, true) && body_contact(sim->wheel_front, true) &&
+        if (!damage && !roof && b2Body_GetRotation(sim->chassis).c >= 0.5f &&
+            body_contact(sim->wheel_rear, CONTACT_SUPPORT, b2_nullShapeId) &&
+            body_contact(sim->wheel_front, CONTACT_SUPPORT, b2_nullShapeId) &&
             !body_touching(sim->chassis)) {
+            sim->flips_blocked = false;
             save_checkpoint(sim);
         }
     }

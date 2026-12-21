@@ -124,13 +124,7 @@ static void test_file_errors(void)
         "gravity = 6\nsubsteps = 1.5\n",
         "gravity = 6\nsuspension_lower = 1\n",
         "{bad",
-        "{\"version\":2,\"spawn\":[5,1],\"jump_spawn\":[6,1],\"turnaround_x\":9,"
-        "\"roof\":[[0,10],[10,10]],\"ground\":[[0,0],[10,0]]}",
-        "{\"spawn\":[5,1],\"jump_spawn\":[6,1],\"turnaround_x\":9,"
-        "\"roof\":[[0,10],[10,10]],\"ground\":[[0,0],[0,0]]}",
-        "{\"spawn\":[5,1],\"jump_spawn\":[6,1],\"turnaround_x\":9,"
-        "\"roof\":[[0,10],[10,10]],\"ground\":[[0,0],[10,0]],"
-        "\"fuel_stations\":[[11,0]]}",
+        "{\"version\":1,\"ground\":[[0,0],[10,0]]}",
         NULL // overlong comment
     };
     for (size_t i = 0; i < sizeof inputs / sizeof *inputs; i++) {
@@ -192,6 +186,50 @@ static void add_contour(veli_map *map, const b2Vec2 *pts, int n, bool closed,
     for (int i = 0; i < n; i++) {
         c->points[i] = pts[i];
         c->corner[i] = corners;
+    }
+}
+
+static void test_chain_geometry(void)
+{
+    b2Vec2 short_edge[] = {{0, 0}, {0.005f, 0}};
+    b2Vec2 cross[] = {{0, 0}, {2, 2}, {0, 2}, {2, 0}};
+    b2Vec2 reverse[] = {{0, 0}, {2, 0}, {1, 0}};
+    b2Vec2 overlap[] = {{0, 0}, {3, 0}, {3, 1}, {1, 1}, {1, 0}, {2, 0}};
+    b2Vec2 seam[] = {{0, 0}, {2, 0}, {1, 1}, {0, 0.004f}};
+    CHECK(!veli_chain_valid(short_edge, 2, false));
+    CHECK(!veli_chain_valid(cross, 4, false));
+    CHECK(!veli_chain_valid(reverse, 3, false));
+    CHECK(!veli_chain_valid(overlap, 6, false));
+    CHECK(veli_chain_valid(seam, 4, false));
+    CHECK(!veli_chain_valid(seam, 4, true));
+    seam[3].y = 1;
+    CHECK(veli_chain_valid(seam, 4, true));
+}
+
+static void test_long_roof(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_map map = {.spawn = {2, 5}, .turnaround_x = 95};
+    b2Vec2 floor[] = {{0, 0}, {100, 0}};
+    b2Vec2 roof[6];
+    for (int i = 0; i < 6; i++) {
+        roof[i] = (b2Vec2){20.0f * i, 1.2f};
+    }
+    add_contour(&map, floor, 2, false, VELI_SOLID_RIGHT, false, false);
+    add_contour(&map, roof, 6, false, VELI_SOLID_LEFT, true, false);
+    map.contours[1].samples = 64;
+    CHECK(veli_map_sample(&map));
+    CHECK(map.contours[1].sampled_count == 321);
+    for (int x = 10; x <= 90; x += 80) {
+        veli_sim sim;
+        // Upside down so the wheels, not the helmet, hit the ceiling.
+        CHECK(veli_sim_init_map(&sim, &p, &map, (b2Vec2){(float)x, 0.3f}, pi));
+        CHECK(sim.game.start_x == map.spawn.x);
+        CHECK(sim.game.turnaround_x == map.turnaround_x);
+        run(&sim, 5, (veli_input){0});
+        CHECK(sim.health == 75);
+        veli_sim_destroy(&sim);
     }
 }
 
@@ -334,7 +372,7 @@ static void test_stopping_distance(void)
     veli_sim_destroy(&sim);
 }
 
-static void test_ground_lean(int direction, bool stoppie)
+static void test_ground_lean(int direction, bool stoppie, float run_up)
 {
     veli_params p;
     veli_params_defaults(&p);
@@ -349,7 +387,10 @@ static void test_ground_lean(int direction, bool stoppie)
         // Leaning forward at rest must not lift the rear wheel.
         run(&sim, 1, (veli_input){.brake = 1, .lean = -1});
         CHECK(b2Body_GetPosition(sim.wheel_rear).y < p.wheel_radius + 0.02f);
-        run(&sim, 2.5f, (veli_input){.throttle = 1});
+    }
+    if (run_up > 0) {
+        run(&sim, run_up, (veli_input){.throttle = 1});
+        CHECK(direction * b2Body_GetLinearVelocity(sim.chassis).x > 8);
     }
 
     veli_input stunt = stoppie ? (veli_input){.brake = 1, .lean = -1}
@@ -682,6 +723,32 @@ static void test_roof(void)
     veli_sim_destroy(&sim);
 }
 
+static void test_wall_spin(float speed, bool severe)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_sim sim;
+    p.air_drag = 0; // Keep the prescribed speed until impact.
+    b2Vec2 lane[] = {{-100, 0}, {0, 0}, {0, 100}};
+    CHECK(veli_sim_init(&sim, &p, lane, 3, (b2Vec2){-0.9f - speed * 0.13f, 45}, 0));
+    b2Vec2 velocity = {speed, 0};
+    b2Body_SetLinearVelocity(sim.chassis, velocity);
+    b2Body_SetLinearVelocity(sim.wheel_front, velocity);
+    b2Body_SetLinearVelocity(sim.wheel_rear, velocity);
+    run(&sim, 2.6f, (veli_input){0});
+    CHECK(veli_sim_is_airborne(&sim));
+    CHECK(sim.health < VELI_MAX_HEALTH);
+    CHECK(sim.flips_blocked == severe);
+    if (severe) {
+        CHECK(sim.flips == 0 && sim.air_rotation == 0);
+    } else {
+        CHECK(sim.flips > 0);
+    }
+    run(&sim, 10, (veli_input){0});
+    CHECK(!sim.flips_blocked);
+    veli_sim_destroy(&sim);
+}
+
 static void test_score(void)
 {
     veli_params p;
@@ -744,10 +811,93 @@ static void test_fixed_timestep(void)
     veli_sim_destroy(&sim);
 }
 
+static float coast_test(veli_params p, float speed, bool airborne, float seconds)
+{
+    b2Vec2 lane[] = {{-500, 0}, {500, 0}};
+    veli_sim sim;
+    CHECK(veli_sim_init(&sim, &p, lane, 2, (b2Vec2){0, airborne ? 40 : 0.6f}, 0));
+    if (!airborne) {
+        run(&sim, 1, (veli_input){0});
+    }
+    b2Vec2 velocity = {speed, 0};
+    b2Body_SetLinearVelocity(sim.chassis, velocity);
+    b2Body_SetLinearVelocity(sim.wheel_front, velocity);
+    b2Body_SetLinearVelocity(sim.wheel_rear, velocity);
+    b2Body_SetAngularVelocity(sim.wheel_front, -speed / p.wheel_radius);
+    b2Body_SetAngularVelocity(sim.wheel_rear, -speed / p.wheel_radius);
+    for (int i = 0; i < (int)(seconds * p.physics_hz); i++) {
+        veli_sim_step(&sim, &(veli_input){0});
+        CHECK(speed * b2Body_GetLinearVelocity(sim.chassis).x >= -0.001f);
+    }
+    CHECK(veli_sim_is_airborne(&sim) == airborne);
+    CHECK(sim.fuel == 1.0);
+    float result = b2Body_GetLinearVelocity(sim.chassis).x;
+    veli_sim_destroy(&sim);
+    return fabsf(result);
+}
+
+static float jump_range(veli_params p, int sign)
+{
+    b2Vec2 lane[] = {{-100, 0}, {100, 0}};
+    veli_sim sim;
+    CHECK(veli_sim_init(&sim, &p, lane, 2, (b2Vec2){0, 1}, 0));
+    b2Vec2 launch = {sign * 20, 6};
+    b2Body_SetLinearVelocity(sim.chassis, launch);
+    b2Body_SetLinearVelocity(sim.wheel_front, launch);
+    b2Body_SetLinearVelocity(sim.wheel_rear, launch);
+    for (int i = 0; i < 3 * p.physics_hz && veli_sim_is_airborne(&sim); i++) {
+        veli_sim_step(&sim, &(veli_input){0});
+    }
+    CHECK(!veli_sim_is_airborne(&sim));
+    float range = sign * b2Body_GetPosition(sim.chassis).x;
+    veli_sim_destroy(&sim);
+    return range;
+}
+
+static void test_coasting(void)
+{
+    veli_params defaults;
+    veli_params_defaults(&defaults);
+    veli_params baseline = defaults, drag = defaults, rolling = defaults;
+    baseline.air_drag = rolling.air_drag = 0;
+    baseline.rolling_resistance = drag.rolling_resistance = 0;
+
+    for (int sign = -1; sign <= 1; sign += 2) {
+        CHECK(fabsf(coast_test(baseline, sign * 10, false, 2) - 10) < 0.01f);
+        CHECK(coast_test(drag, sign * 10, false, 2) < 9.9f);
+        CHECK(coast_test(rolling, sign * 1, false, 18) < 0.01f);
+        CHECK(fabsf(coast_test(rolling, sign * 10, true, 1) - 10) < 0.001f);
+        CHECK(coast_test(drag, sign * 10, true, 1) < 9.95f);
+        float range = jump_range(baseline, sign);
+        CHECK(range > 24 && range < 26);
+        CHECK(jump_range(drag, sign) < range);
+        CHECK(fabsf(jump_range(rolling, sign) - range) < 0.01f);
+    }
+
+    float dt = 1 / drag.physics_hz;
+    float slow = 10 - coast_test(drag, 10, true, dt);
+    float fast = 20 - coast_test(drag, 20, true, dt);
+    CHECK(slow > 0 && fabsf(fast / slow - 4) < 0.05f);
+
+    b2Vec2 slope[] = {{-50, 10}, {50, -10}};
+    veli_sim sim;
+    CHECK(veli_sim_init(&sim, &defaults, slope, 2, (b2Vec2){0, 0.65f}, -atanf(0.2f)));
+    run(&sim, 2, (veli_input){0});
+    CHECK(b2Body_GetLinearVelocity(sim.chassis).x > 2);
+    CHECK(sim.fuel == 1.0);
+    run(&sim, 1, (veli_input){.throttle = 1});
+    CHECK(fabs(sim.fuel - (1 - 1.0 / defaults.tank_seconds)) < 1e-6);
+    veli_sim_destroy(&sim);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && strcmp(argv[1], "--coasting") == 0) {
+        test_coasting();
+        return failures ? 1 : 0;
+    }
     char err[256];
-    if (!veli_map_load(&demo, argc > 1 ? argv[1] : "assets/maps/demo.json", err, sizeof err)) {
+    if (!veli_map_load(&demo, argc > 1 ? argv[1] : "assets/maps/demo.tmj", err, sizeof err)) {
         fprintf(stderr, "%s\n", err);
         return 1;
     }
@@ -756,6 +906,8 @@ int main(int argc, char **argv)
     test_invalid_params();
     test_file_errors();
     test_recovery_clearance();
+    test_chain_geometry();
+    test_long_roof();
     test_map_collisions();
     test_speculative_contacts();
     test_glide_factor();
@@ -763,8 +915,9 @@ int main(int argc, char **argv)
     test_throttle_and_brake();
     test_stopping_distance();
     for (int direction = -1; direction <= 1; direction += 2) {
-        test_ground_lean(direction, false);
-        test_ground_lean(direction, true);
+        test_ground_lean(direction, false, 0);
+        test_ground_lean(direction, false, 1.5f);
+        test_ground_lean(direction, true, 2.5f);
     }
     test_switch_direction();
     test_demo_jump(0, 34, 72, 0.5f);
@@ -780,6 +933,9 @@ int main(int argc, char **argv)
     test_slope_checkpoint();
     test_respawn_at_finish();
     test_roof();
+    test_wall_spin(11, false);
+    test_wall_spin(12, true);
+    test_wall_spin(24, true);
     test_score();
     test_determinism();
     test_fixed_timestep();

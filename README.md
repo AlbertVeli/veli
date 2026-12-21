@@ -1,7 +1,14 @@
 # VELI
 
-VELI is a side-scrolling motorcycle game in development where you explore
-underground caves and race back to the entrance.
+VELI is a C17 side-scrolling motorcycle game for SDL2. Ride a scrambler
+through a cave, choose a route, manage fuel and make it back to the entrance.
+
+The playable prototype uses keyboard controls and debug graphics. You can
+ride both ways, perform flips, glide upside down and refuel. The first
+release aims to deliver one handcrafted Tiled cave with a Ghost Rider
+chase and a Debian package. The rival, pixel art and audio are still
+planned. Controller support is a post-MVP extra. See the [development phases](PLAN.md#development-phases)
+for the MVP and optional features.
 
 ![VELI start screen showing keyboard controls and the Enter prompt](docs/images/start-screen.png)
 
@@ -11,19 +18,30 @@ On Debian or Ubuntu, install the build tools and libraries for VELI:
 
 ```sh
 sudo apt update
-sudo apt install build-essential git cmake pkg-config \
-    libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev \
-    libcjson-dev libsidplayfp-dev
+sudo apt install build-essential cmake pkg-config libsdl2-dev libcjson-dev
 ```
 
-The demo requires the build tools, SDL2, cJSON (`libcjson-dev`) and Box2D.
-From the repository root, fetch the pinned Box2D 3.x source with Git:
+Install Git too (`sudo apt install git`) if building from a Git checkout.
+Use CMake 3.22 or later, a C17 compiler and cJSON 1.7.13 or later.
+CMake looks for SDL2 and cJSON through pkg-config first and falls back
+to their CMake packages. The bundled Box2D build also configures a C++
+compiler. VELI itself is C17.
+
+### Box2D
+
+The default build compiles the pinned Box2D 3.x source in `external/box2d`
+from the source tree. VELI uses the 3.x C API. Box2D 2.4 is incompatible.
+
+- **Release archive (.tgz)** — VELI release archives will include the
+  Box2D source and license. Once the build dependencies are installed,
+  you can build offline from the extracted directory without fetching
+  the submodule.
+- **Git checkout** — Fetch the pinned source from the repository root
+  before building with the default settings.
 
 ```sh
 git submodule update --init --recursive
 ```
-
-The default build compiles Box2D with CMake 3.22 or later.
 
 ## Build and test
 
@@ -37,16 +55,23 @@ ctest --test-dir build/Release -C Release --output-on-failure
 On Linux the executable is `build/Release/veli`. Use `./build.sh --debug`
 for a separate build in `build/Debug`.
 
-You can also run CMake directly, including from Windows:
+You can also run CMake directly.
 
 ```sh
 cmake -S . -B build/Release -DCMAKE_BUILD_TYPE=Release
 cmake --build build/Release --config Release --parallel
 ```
 
-To use installed Box2D 3.x, skip the submodule step and pass
-`-DUSE_SYSTEM_BOX2D=ON` to the script or CMake configuration command.
-CMake remembers this setting per build directory. Use
+When Debian provides a compatible Box2D 3.x development package, the
+Debian build will switch to that dependency. If you already have Box2D
+3.x development files installed, skip the submodule step and run
+
+```sh
+./build.sh -DUSE_SYSTEM_BOX2D=ON
+```
+
+You can pass the same option directly to CMake. It remembers the setting
+per build directory. Use
 `-DUSE_SYSTEM_BOX2D=OFF` to switch back.
 
 Use `-DVELI_WERROR=OFF` to allow compiler warnings. For AddressSanitizer
@@ -58,71 +83,50 @@ cmake --build build/Sanitize --parallel
 ctest --test-dir build/Sanitize --output-on-failure
 ```
 
-## Game assets
+### BSD and Windows
 
-Keep courses in `assets/maps/`, sprite images in `assets/sprites/` and music
-in `assets/music/`. CMake installs the asset tree under `share/veli/assets/`.
+These are build instructions for native testing. BSD and Windows builds
+have yet to be verified on those systems.
 
-## Editing the map
+**FreeBSD, OpenBSD and NetBSD** — Install CMake, a C/C++ toolchain, SDL2,
+cJSON and pkg-config or pkgconf. Use the POSIX commands above. If your
+packages use a separate prefix, pass it to CMake, for example
+`./build.sh -DCMAKE_PREFIX_PATH=/usr/pkg`. When SDL cannot locate the
+executable, VELI checks the data directory under the configured install
+prefix, then the source tree. Set `-DCMAKE_INSTALL_PREFIX` at configure
+time for such installs. You can always select a map with `--map FILE`.
 
-The game reads [assets/maps/demo.json](assets/maps/demo.json) at startup. Edit it and
-restart the game to test changes without rebuilding. To try another file,
-run `build/Release/veli --map assets/maps/my-course.json`.
+**Windows** — Use a C17-capable toolchain and SDL2 and cJSON packages
+built for the same architecture and runtime. From a developer shell,
+use CMake directly. For a Visual Studio generator with dependencies
+installed under a common prefix, adjust the example path below.
 
-Set `"version": 1` in new maps. Older maps without a version use the same
-layout. Other versions are rejected.
+```powershell
+cmake -S . -B build/win -DCMAKE_PREFIX_PATH=C:/deps
+cmake --build build/win --config Release --parallel
+ctest --test-dir build/win -C Release --output-on-failure
+.\build\win\Release\veli.exe
+```
 
-Coordinates are `[x, y]` pairs in metres, with positive Y pointing up.
-List 2–256 `ground` points from left to right, at least 1 cm apart. The
-`roof` is a single segment between two points. Set `spawn` for the start
-and R reset, `jump_spawn` for J, and `turnaround_x` for the EVIL transition.
-Crossing the start line from right to left during the return trip triggers
-LIVE. The optional
-`fuel_stations` array holds up to 32 [x, y] points at ground level.
+With shared libraries, put required DLLs on `PATH` or beside the executable
+before running CTest. A package manager's CMake toolchain file can replace
+the example prefix.
 
-Set `tank_seconds` as a top-level JSON number or a Tiled float map property
-to override the physics configuration for that course. Values from 0.01 to
-86400 specify seconds of full throttle per tank.
+## Play
 
-To smooth the ground with a centripetal Catmull–Rom spline, set
-`ground_samples` (1–64 points per segment, default 1) and list the indices of
-points that stay sharp in `ground_corners`. Try
-`build/Release/veli --map assets/maps/spline-demo.json`.
+Run one of these commands from the project root after a Release build.
 
-### Tiled maps
+```sh
+build/Release/veli
+build/Release/veli --map assets/maps/demo.tmj
+build/Release/veli --map assets/maps/spline-demo.tmj
+```
 
-`--map` also reads Tiled JSON (`.tmj`) files. Scale comes from the map
-property `pixels_per_metre` (default 32), the bottom of the map is y = 0 and
-infinite maps are rejected. Objects on any object layer are read by their
-class:
+The default [test cave](assets/maps/test-cave.tmj) has two routes and a
+12-second tank. [Demo](assets/maps/demo.tmj) has rollers and a long jump.
+The [spline demo](assets/maps/spline-demo.tmj) shows smoothed terrain.
 
-| Class | Shape | Meaning |
-| --- | --- | --- |
-| `floor` | polyline | Rock below, drawn in either direction |
-| `ceiling` | polyline | Rock above; touching it counts as a roof hit |
-| `wall` | polyline | Rock on the right of the drawing direction, or the `solid` property (`left`/`right`) |
-| `rock` | polygon | Solid inside. Helmet hits on the underside cost health. |
-| `hollow` | polygon | Solid outside, for chambers. Helmet hits on the ceiling cost health. |
-| `spawn`, `jump_spawn`, `turnaround`, `fuel_station` | point | Start, J start, EVIL line (x only) and pumps |
-
-[assets/maps/test-cave.tmj](assets/maps/test-cave.tmj) is an editable
-example with a 12-second tank. Take the first 11 m gap at speed to reach
-the upper road. Tap the brake before the second 11 m gap to stay under
-the low ceiling on landing. Press J to practice the second jump.
-For the lower route, slow down before the first gap and follow the ramp to
-the tunnel pump at 81 m. Both routes lead to the chamber and its pump at
-150 m. Return through the tunnel and climb the ramp.
-Run it with `build/Release/veli --map assets/maps/test-cave.tmj`.
-
-A map needs one `spawn`, one `turnaround` and at least one floor, wall or
-rock. Optional contour properties: `samples` (1–64, default 8), `corners`
-(string such as `"0,3"` or `"all"`) for points that stay sharp, and `roof`
-(bool). Polygon and polyline contours may not cross themselves or have
-points closer than 1 cm.
-
-## Running the demo
-
-Run `build/Release/veli` and press Enter on the controls screen to start.
+Press Enter on the controls screen to start.
 Press Space to switch direction while preserving
 momentum. The raised handlebar marks the front.
 
@@ -136,6 +140,9 @@ on screen whichever way the rider faces.
 | Rotate counterclockwise | Left arrow / A |
 | Rotate clockwise | Right arrow / D |
 | Switch direction | Space |
+| Restart at the map start | R |
+| Restart at the jump run-up | J |
+| Quit | Esc |
 
 On flat ground, use the rotation keys to lean while accelerating or braking.
 When facing right, hold **Up + Left** (W + A) from a slow start for a
@@ -144,25 +151,43 @@ wheelie. For a stoppie, build up speed, release the throttle and hold
 Release both keys to set the lifted wheel down. Balance assistance fades
 as the bike slows during a stoppie.
 
-Press R to reset and Esc to quit.
 Riding upside down in the air lets you glide. After two seconds upside down
 on the ground, the bike automatically flips upright in place when there is enough clearance.
 
-The title bar starts at VELI, changes to EVIL at 300 m and spells LIVE
-when you return to 0 m. R and J both reset it to VELI.
+### Turnaround and scoring
+
+The current demo changes **VELI** to **EVIL** when you cross the map's
+turnaround and to **LIVE** when you cross the original start on the way
+back. Press Space to turn the bike yourself. R and J both reset the run
+to VELI. Starting with J leaves the return line at the original start.
+
+| Map | Start and return line | J start | Turnaround | Pumps |
+| --- | --- | --- | --- | --- |
+| Jump demo | 0 m | 100 m | 300 m | 138 m, 280 m |
+| Test cave (default) | 6 m | 74 m | 170 m | 81 m, 150 m |
+| Spline demo | 0 m | 60 m | 180 m | 90 m |
 
 The upper-right score counts 10 points per new metre explored in either
 direction and 500 per full airborne frontflip or backflip. Retracing ground
-earns no distance points. R and J both start a fresh score.
+earns no distance points. Minor bumps still allow flip bonuses. A severe wall hit,
+roof strike or inverted landing cancels the current rotation and blocks
+flip bonuses until an upright landing on both wheels or a respawn.
+The cutoff is 12 m/s perpendicular to the surface by default. Adjust
+`severe_impact_speed` in the physics configuration to tune it independently
+of HP loss.
+R and J both start a fresh score.
+
+### Fuel, damage and recovery
 
 The bottom panel shows fuel, speed in km/h and three motorcycles for lives.
 Fuel use follows throttle input. Coasting, braking and waiting cost nothing.
-By default, a full tank gives 29 seconds of full throttle. An empty bike can still coast
+A full tank lasts 12 seconds at full throttle in the cave and 29 seconds
+on the two practice maps. An empty bike can still coast
 and brake.
 
 **Refueling** — Stop with both wheels down on an amber strip and
-release the throttle. The demo has pumps at 138 m and 280 m. The bar turns green while filling. An empty
-tank takes three seconds to fill. Ride away whenever you're ready. On the demo, a single
+release the throttle. The bar turns green while filling. An empty
+tank takes three seconds to fill. Ride away whenever you're ready. On the jump demo, a single
 outbound stop can cover the return trip. Adjust `tank_seconds` and
 `refuel_time` in the physics configuration to tune the timing.
 
@@ -180,10 +205,26 @@ position with both wheels on the ground, or to the starting position if it
 hasn't landed yet. You keep your fuel, score, facing direction and race
 phase. Respawning at the finish line doesn't count as crossing it.
 
+### Coasting
+
+Release the throttle and brake to coast without using fuel. The bike
+slows on level ground, picks up speed downhill and can roll back downhill
+if it runs out of speed on a climb.
+
+Air drag acts against motion on the ground and in flight. Its strength
+increases with speed squared. Rolling resistance acts through tyre contact.
+The defaults are `air_drag = 0.001` (inverse metres) and
+`rolling_resistance = 0.008` (dimensionless). Set either to zero to
+disable it, or both to zero to compare with the original handling.
+
+### Physics settings
+
 `veli --config FILE` overrides physics parameters with `key = value`
 lines (see `VELI_PARAM_LIST` in `src/params.h` for keys, defaults and allowed ranges).
 Use at most 255 bytes per line and an integer for `substeps`. The lower
 suspension limit cannot exceed the upper limit.
+
+### Practice jumps on demo.tmj
 
 For a repeatable jump test, hold W through a reset with R. The first rise
 starts at 4 m. Watch the window title for the airborne indicator as you
@@ -195,6 +236,80 @@ accelerating up the 11 m ramp. At full speed with default settings, the bike
 leaves the lip at 178 m and spends about 2.7 seconds airborne before landing
 on the downslope near 232 m. Brake on the straight before the wall at 320 m.
 
-The simulation in `src/sim.c` does not depend on SDL and is covered by the
-`sim` test; the `smoke` test runs the game loop headless using SDL's dummy
-video driver.
+## Game assets
+
+Keep courses in `assets/maps/`, sprite images in `assets/sprites/` and music
+in `assets/music/`. CMake installs the asset tree under `share/veli/assets/`.
+
+## Editing maps
+
+All courses use Tiled JSON (`.tmj`). Edit the map in Tiled and restart
+the game to load changes without rebuilding. Use `--map FILE` to select
+a different course.
+
+Set the float map property `tank_seconds` to override the physics
+configuration (0.01 to 86400 seconds of full throttle per tank).
+
+Scale comes from the map
+property `pixels_per_metre` (default 32), the bottom of the map is y = 0 and
+infinite maps are rejected. Use unrotated objects on top-level object layers.
+Group layers and nonzero object layer offsets are unsupported.
+
+For future backgrounds, add top-level image or tile layers before the
+gameplay objects. Use Tiled's built-in layer fields `parallaxx` and
+`parallaxy` (default 1) and map fields `parallaxoriginx` and
+`parallaxoriginy` (default 0 pixels). The prototype ignores these layers,
+including their offsets. Rendering them is planned for Phase 6. Keep
+gameplay object layers at normal speed with zero offsets.
+
+Set each gameplay object's class as follows.
+
+| Class | Shape | Meaning |
+| --- | --- | --- |
+| `floor` | polyline | Rock below, drawn in either direction |
+| `ceiling` | polyline | Rock above; touching it counts as a roof hit |
+| `wall` | polyline | Rock on the right of the drawing direction, or the `solid` property (`left`/`right`) |
+| `rock` | polygon | Solid inside. Helmet hits on the underside cost health. |
+| `hollow` | polygon | Solid outside, for chambers. Helmet hits on the ceiling cost health. |
+| `spawn`, `jump_spawn`, `turnaround`, `fuel_station` | point | Start, J start, EVIL line (x only) and pumps |
+
+[assets/maps/test-cave.tmj](assets/maps/test-cave.tmj) is an editable
+example with a 12-second tank. Take the first 11 m gap at speed to reach
+the upper road. Tap the brake before the second 11 m gap to stay under
+the low ceiling on landing. Press J to practice the second jump.
+For the lower route, slow down before the first gap and follow the ramp to
+the tunnel pump at 81 m. Both routes lead to the chamber and its pump at
+150 m. Return through the tunnel and climb the ramp.
+Run it with `build/Release/veli`.
+
+A map needs one `spawn`, one `turnaround` and at least one floor, wall or
+rock. If `jump_spawn` is absent, J uses `spawn`. Keep all markers within
+the course's horizontal bounds.
+
+VELI draws a centripetal Catmull–Rom spline through each contour's points.
+Set the integer property `samples` to 1 for straight segments. For a smooth
+floor with sharp bends, see `spline-demo.tmj`. Its floor uses 12 samples
+per segment and the string `"1,9,20"` for `corners` (zero-based indices).
+
+Optional contour properties include `samples` (1–64, default 8), `corners`
+(string such as `"0,3"` or `"all"`) for points that stay sharp, and `roof`
+(bool). Polygon and polyline contours may not cross themselves or have
+points closer than 1 cm. After smoothing, every edge must be longer than
+5 mm, including the closing edge of a polygon. If a tight bend fails to
+load, try fewer samples or mark the bend as a corner.
+
+## Headless checks
+
+Run the Tiled loader test alone or exercise the cave for 120 frames
+without opening a window.
+
+```sh
+ctest --test-dir build/Release -C Release -R '^tiled$' --output-on-failure
+SDL_VIDEODRIVER=dummy build/Release/veli --frames 120 --map assets/maps/test-cave.tmj
+```
+
+`--frames N` skips the start screen, advances at a fixed 60 frames per
+second and exits. The smoke tests cover startup and the game loop on all
+three maps. See [TODO.md](TODO.md) for the remaining manual route checks.
+
+The `sim` test exercises the physics in [src/sim.c](src/sim.c) without SDL.

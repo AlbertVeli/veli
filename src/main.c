@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define SDL_MAIN_HANDLED
 #include <SDL.h>
 
 #include "game.h"
@@ -544,19 +545,24 @@ static int parse_options(int argc, char **argv, options *opt)
     return -1;
 }
 
-static bool start_run(veli_sim *sim, const veli_params *params,
-                      const veli_map *map, b2Vec2 start)
+static bool in_build_dir(char *base)
 {
-    if (!veli_sim_init_map(sim, params, map, start, 0.0f)) {
-        return false;
+#ifdef _WIN32
+    // CMake uses forward slashes even on Windows.
+    for (char *p = base; *p; ++p) {
+        if (*p == '\\') {
+            *p = '/';
+        }
     }
-    // The jump shortcut changes the initial checkpoint, not the finish line.
-    veli_game_reset(&sim->game, map->spawn.x, map->turnaround_x);
-    return true;
+    return SDL_strcasecmp(base, VELI_BUILD_DIR) == 0;
+#else
+    return strcmp(base, VELI_BUILD_DIR) == 0;
+#endif
 }
 
 int main(int argc, char **argv)
 {
+    SDL_SetMainReady();
     options opt = {0};
     int rc = parse_options(argc, argv, &opt);
     if (rc >= 0) {
@@ -573,11 +579,19 @@ int main(int argc, char **argv)
     }
 
     veli_map map;
-    char *base = SDL_GetBasePath();
+    char *base = NULL;
     char *installed = NULL;
     if (!opt.map_path) {
         opt.map_path = VELI_SOURCE_MAP;
-        if (base && strcmp(base, VELI_BUILD_DIR) != 0) {
+        base = SDL_GetBasePath();
+        if (!base) {
+            // Some systems cannot query the executable location.
+            FILE *file = fopen(VELI_DEFAULT_MAP, "rb");
+            if (file) {
+                fclose(file);
+                opt.map_path = VELI_DEFAULT_MAP;
+            }
+        } else if (!in_build_dir(base)) {
             if (SDL_asprintf(&installed, "%s%s", base, VELI_INSTALLED_MAP) < 0) {
                 SDL_free(base);
                 return 1;
@@ -615,7 +629,7 @@ int main(int argc, char **argv)
     }
 
     veli_sim sim;
-    if (!start_run(&sim, &params, &map, map.spawn)) {
+    if (!veli_sim_init_map(&sim, &params, &map, map.spawn, 0.0f)) {
         fprintf(stderr, "veli: invalid configuration\n");
         SDL_Quit();
         return 1;
@@ -646,7 +660,7 @@ int main(int argc, char **argv)
                        (e.key.keysym.sym == SDLK_r || e.key.keysym.sym == SDLK_j)) {
                 b2Vec2 start = e.key.keysym.sym == SDLK_j ? map.jump_spawn : map.spawn;
                 veli_sim_destroy(&sim);
-                if (!start_run(&sim, &params, &map, start)) {
+                if (!veli_sim_init_map(&sim, &params, &map, start, 0.0f)) {
                     fprintf(stderr, "veli: could not restart simulation\n");
                     SDL_Quit();
                     return 1;

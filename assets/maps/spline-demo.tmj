@@ -1,0 +1,230 @@
+{
+ "compressionlevel": -1,
+ "height": 48,
+ "width": 220,
+ "infinite": false,
+ "orientation": "orthogonal",
+ "renderorder": "right-down",
+ "tilewidth": 32,
+ "tileheight": 32,
+ "tiledversion": "1.10.2",
+ "version": "1.10",
+ "type": "map",
+ "nextlayerid": 3,
+ "nextobjectid": 7,
+ "properties": [
+  {
+   "name": "pixels_per_metre",
+   "type": "float",
+   "value": 32
+  }
+ ],
+ "tilesets": [],
+ "layers": [
+  {
+   "id": 1,
+   "type": "objectgroup",
+   "name": "Terrain",
+   "objects": [
+    {
+     "id": 1,
+     "name": "floor",
+     "type": "floor",
+     "x": -640,
+     "y": 576,
+     "rotation": 0,
+     "visible": true,
+     "class": "floor",
+     "polyline": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 0,
+       "y": 960
+      },
+      {
+       "x": 832,
+       "y": 960
+      },
+      {
+       "x": 1088,
+       "y": 944.0
+      },
+      {
+       "x": 1408,
+       "y": 880.0
+      },
+      {
+       "x": 1728,
+       "y": 864
+      },
+      {
+       "x": 2048,
+       "y": 928
+      },
+      {
+       "x": 2368,
+       "y": 992
+      },
+      {
+       "x": 2688,
+       "y": 960
+      },
+      {
+       "x": 3008,
+       "y": 896
+      },
+      {
+       "x": 3072,
+       "y": 960
+      },
+      {
+       "x": 3520,
+       "y": 960
+      },
+      {
+       "x": 3840,
+       "y": 950.4
+      },
+      {
+       "x": 4224,
+       "y": 880.0
+      },
+      {
+       "x": 4608,
+       "y": 928
+      },
+      {
+       "x": 4992,
+       "y": 992
+      },
+      {
+       "x": 5440,
+       "y": 944.0
+      },
+      {
+       "x": 5888,
+       "y": 912.0
+      },
+      {
+       "x": 6400,
+       "y": 960
+      },
+      {
+       "x": 7040,
+       "y": 960
+      },
+      {
+       "x": 7680,
+       "y": 960
+      },
+      {
+       "x": 7680,
+       "y": 0
+      }
+     ],
+     "properties": [
+      {
+       "name": "samples",
+       "type": "int",
+       "value": 12
+      },
+      {
+       "name": "corners",
+       "type": "string",
+       "value": "1,9,20"
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "name": "ceiling",
+     "type": "ceiling",
+     "x": -640,
+     "y": 896,
+     "rotation": 0,
+     "visible": true,
+     "class": "ceiling",
+     "polyline": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 7680,
+       "y": 0
+      }
+     ],
+     "properties": [
+      {
+       "name": "samples",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    }
+   ],
+   "opacity": 1,
+   "visible": true,
+   "x": 0,
+   "y": 0
+  },
+  {
+   "id": 2,
+   "type": "objectgroup",
+   "name": "Markers",
+   "objects": [
+    {
+     "id": 3,
+     "name": "spawn",
+     "type": "spawn",
+     "x": 0,
+     "y": 1504,
+     "rotation": 0,
+     "visible": true,
+     "class": "spawn",
+     "point": true
+    },
+    {
+     "id": 4,
+     "name": "jump_spawn",
+     "type": "jump_spawn",
+     "x": 1920,
+     "y": 1440,
+     "rotation": 0,
+     "visible": true,
+     "class": "jump_spawn",
+     "point": true
+    },
+    {
+     "id": 5,
+     "name": "turnaround",
+     "type": "turnaround",
+     "x": 5760,
+     "y": 1536,
+     "rotation": 0,
+     "visible": true,
+     "class": "turnaround",
+     "point": true
+    },
+    {
+     "id": 6,
+     "name": "fuel_station",
+     "type": "fuel_station",
+     "x": 2880,
+     "y": 1536,
+     "rotation": 0,
+     "visible": true,
+     "class": "fuel_station",
+     "point": true
+    }
+   ],
+   "opacity": 1,
+   "visible": true,
+   "x": 0,
+   "y": 0
+  }
+ ]
+}

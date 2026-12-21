@@ -96,6 +96,25 @@ static void test_conversion(void)
     free(map);
 }
 
+static void test_parallax_layers(void)
+{
+    veli_map *map = new_map();
+    char err[256];
+    const char *text =
+        "{\"type\":\"map\",\"width\":20,\"height\":10,\"tilewidth\":32,\"tileheight\":32,"
+        "\"parallaxoriginx\":64,\"parallaxoriginy\":96,\"layers\":["
+        "{\"type\":\"imagelayer\",\"image\":\"distant.bmp\",\"offsetx\":-32,"
+        "\"parallaxx\":0.15,\"parallaxy\":0.2},"
+        "{\"type\":\"tilelayer\",\"offsety\":8,\"parallaxx\":0.65,\"data\":[]},"
+        "{\"type\":\"objectgroup\",\"objects\":[" BASIC FLOOR_LTR "{}]}]}";
+    CHECK(load(map, text, err));
+    CHECK(map->contour_count == 1 && map->contours[0].sampled_count == 9);
+    CHECK(map->sampled[0].x == 0 && map->sampled[0].y == 1);
+    CHECK(map->sampled[8].x == 10 && map->sampled[8].y == 1);
+    CHECK(map->spawn.x == 3 && map->spawn.y == 2 && map->turnaround_x == 9);
+    free(map);
+}
+
 static void test_orientation(void)
 {
     veli_map *map = new_map();
@@ -151,9 +170,32 @@ static void test_validation(void)
 {
     veli_map *map = new_map();
     char err[256];
+    const char *layers[] = {
+        "\"type\":\"objectgroup\",\"offsetx\":1",
+        "\"type\":\"objectgroup\",\"offsety\":-2",
+        "\"type\":\"group\",\"layers\":[]",
+        "\"type\":\"objectgroup\",\"offsetx\":0,\"offsety\":0"
+    };
+    for (int i = 0; i < 4; i++) {
+        char text[8192];
+        snprintf(text, sizeof text,
+                 "{\"type\":\"map\",\"width\":20,\"height\":10,\"tilewidth\":32,"
+                 "\"tileheight\":32,\"layers\":[{%s,\"objects\":[" BASIC FLOOR_LTR "{}]}]}",
+                 layers[i]);
+        bool ok = load(map, text, err);
+        CHECK(ok == (i == 3));
+        if (!ok) {
+            CHECK(strstr(err, i == 2 ? "group" : "offset") != NULL);
+        }
+    }
     const char *bad[] = {
         // no spawn
         POINT(2, "turnaround", 288, 256) FLOOR_LTR,
+        // A 2 cm span is valid before sampling but too short for 64 subdivisions.
+        BASIC "{\"class\":\"floor\",\"x\":0,\"y\":288,\"polyline\":["
+        "{\"x\":0,\"y\":0},{\"x\":32,\"y\":0},{\"x\":32.64,\"y\":0},{\"x\":320,\"y\":0}],"
+        "\"properties\":[{\"name\":\"samples\",\"type\":\"int\",\"value\":64}]},",
+        BASIC FLOOR_LTR POINT(3, "fuel_station", 352, 288),
         // no floor
         BASIC,
         // turnaround left of spawn
@@ -365,6 +407,7 @@ static void test_cave_map(const char *map_path)
 int main(int argc, char **argv)
 {
     test_conversion();
+    test_parallax_layers();
     test_orientation();
     test_validation();
     test_bike_rides_loaded_map();

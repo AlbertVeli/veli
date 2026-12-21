@@ -4,6 +4,8 @@
  "width": 200,
  "infinite": false,
  "orientation": "orthogonal",
+ "parallaxoriginx": 0,
+ "parallaxoriginy": 0,
  "renderorder": "right-down",
  "tilewidth": 32,
  "tileheight": 32,

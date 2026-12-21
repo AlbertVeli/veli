@@ -30,12 +30,6 @@ static const char *fail(char *msg, size_t size, const char *fmt, const char *a, 
     return msg;
 }
 
-bool veli_tiled_detect(const cJSON *root)
-{
-    return cJSON_IsObject(root) &&
-           cJSON_IsArray(cJSON_GetObjectItemCaseSensitive(root, "layers"));
-}
-
 static bool number(const cJSON *item, double *out)
 {
     if (!cJSON_IsNumber(item) || !isfinite(item->valuedouble) ||
@@ -315,7 +309,8 @@ static bool in_course(float x, float min_x, float max_x)
 
 const char *veli_tiled_parse(veli_map *map, const cJSON *root, char *msg, size_t msg_size)
 {
-    if (!veli_tiled_detect(root)) {
+    const cJSON *layers = cJSON_GetObjectItemCaseSensitive(root, "layers");
+    if (!cJSON_IsArray(layers)) {
         return fail(msg, msg_size, "not a Tiled map%s", "", 0);
     }
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "infinite"))) {
@@ -337,15 +332,30 @@ const char *veli_tiled_parse(veli_map *map, const cJSON *root, char *msg, size_t
 
     memset(map, 0, sizeof *map);
     const cJSON *tank = property(root, "tank_seconds");
-    if (tank && (!cJSON_IsNumber(tank) || !veli_map_set_tank_seconds(map, tank->valuedouble))) {
-        return fail(msg, msg_size, "%s must be between 0.01 and 86400", "tank_seconds", 0);
+    if (tank) {
+        double seconds;
+        if (!number(tank, &seconds) || seconds < 0.01 || seconds > 86400) {
+            return "tank_seconds must be between 0.01 and 86400";
+        }
+        map->tank_seconds = (float)seconds;
     }
     kind_flags flags = {0};
     const cJSON *layer;
-    cJSON_ArrayForEach(layer, cJSON_GetObjectItemCaseSensitive(root, "layers")) {
+    cJSON_ArrayForEach(layer, layers) {
         const cJSON *type = cJSON_GetObjectItemCaseSensitive(layer, "type");
+        if (cJSON_IsString(type) && strcmp(type->valuestring, "group") == 0) {
+            return "Tiled group layers are unsupported";
+        }
+        // Decorative layers may have their own offsets and parallax. Neither
+        // changes world coordinates or requires loading art for simulation.
         if (!cJSON_IsString(type) || strcmp(type->valuestring, "objectgroup") != 0) {
             continue;
+        }
+        const cJSON *dx = cJSON_GetObjectItemCaseSensitive(layer, "offsetx");
+        const cJSON *dy = cJSON_GetObjectItemCaseSensitive(layer, "offsety");
+        if ((dx && (!cJSON_IsNumber(dx) || dx->valuedouble != 0)) ||
+            (dy && (!cJSON_IsNumber(dy) || dy->valuedouble != 0))) {
+            return "Tiled object layer offsetx and offsety must be zero";
         }
         const cJSON *obj;
         cJSON_ArrayForEach(obj, cJSON_GetObjectItemCaseSensitive(layer, "objects")) {

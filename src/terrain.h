@@ -49,11 +49,10 @@ typedef struct veli_map {
     float tank_seconds; // Zero inherits the configured tank duration.
 } veli_map;
 
-// Both map formats accept the same range as the physics settings.
-bool veli_map_set_tank_seconds(veli_map *map, double seconds);
-
 // Sampled points of a contour; *count receives their number.
 const b2Vec2 *veli_map_points(const veli_map *map, int contour, int *count);
+
+bool veli_chain_valid(const b2Vec2 *points, int count, bool closed);
 
 // Fills in sampled geometry for every contour. Returns false if a contour is
 // invalid or the map exceeds VELI_MAX_SAMPLED_POINTS.
