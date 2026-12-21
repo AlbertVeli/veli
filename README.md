@@ -80,6 +80,46 @@ Crossing the start line from right to left during the return trip triggers
 LIVE. The optional
 `fuel_stations` array holds up to 32 [x, y] points at ground level.
 
+Set `tank_seconds` as a top-level JSON number or a Tiled float map property
+to override the physics configuration for that course. Values from 0.01 to
+86400 specify seconds of full throttle per tank.
+
+To smooth the ground with a centripetal Catmull–Rom spline, set
+`ground_samples` (1–64 points per segment, default 1) and list the indices of
+points that stay sharp in `ground_corners`. Try
+`build/Release/veli --map assets/maps/spline-demo.json`.
+
+### Tiled maps
+
+`--map` also reads Tiled JSON (`.tmj`) files. Scale comes from the map
+property `pixels_per_metre` (default 32), the bottom of the map is y = 0 and
+infinite maps are rejected. Objects on any object layer are read by their
+class:
+
+| Class | Shape | Meaning |
+| --- | --- | --- |
+| `floor` | polyline | Rock below, drawn in either direction |
+| `ceiling` | polyline | Rock above; touching it counts as a roof hit |
+| `wall` | polyline | Rock on the right of the drawing direction, or the `solid` property (`left`/`right`) |
+| `rock` | polygon | Solid inside. Helmet hits on the underside cost health. |
+| `hollow` | polygon | Solid outside, for chambers. Helmet hits on the ceiling cost health. |
+| `spawn`, `jump_spawn`, `turnaround`, `fuel_station` | point | Start, J start, EVIL line (x only) and pumps |
+
+[assets/maps/test-cave.tmj](assets/maps/test-cave.tmj) is an editable
+example with a 12-second tank. Take the first 11 m gap at speed to reach
+the upper road. Tap the brake before the second 11 m gap to stay under
+the low ceiling on landing. Press J to practice the second jump.
+For the lower route, slow down before the first gap and follow the ramp to
+the tunnel pump at 81 m. Both routes lead to the chamber and its pump at
+150 m. Return through the tunnel and climb the ramp.
+Run it with `build/Release/veli --map assets/maps/test-cave.tmj`.
+
+A map needs one `spawn`, one `turnaround` and at least one floor, wall or
+rock. Optional contour properties: `samples` (1–64, default 8), `corners`
+(string such as `"0,3"` or `"all"`) for points that stay sharp, and `roof`
+(bool). Polygon and polyline contours may not cross themselves or have
+points closer than 1 cm.
+
 ## Running the demo
 
 Run `build/Release/veli` and press Enter on the controls screen to start.
@@ -97,6 +137,13 @@ on screen whichever way the rider faces.
 | Rotate clockwise | Right arrow / D |
 | Switch direction | Space |
 
+On flat ground, use the rotation keys to lean while accelerating or braking.
+When facing right, hold **Up + Left** (W + A) from a slow start for a
+wheelie. For a stoppie, build up speed, release the throttle and hold
+**Down + Right** (S + D). Swap Left and Right when facing left.
+Release both keys to set the lifted wheel down. Balance assistance fades
+as the bike slows during a stoppie.
+
 Press R to reset and Esc to quit.
 Riding upside down in the air lets you glide. After two seconds upside down
 on the ground, the bike automatically flips upright in place when there is enough clearance.
@@ -110,18 +157,21 @@ earns no distance points. R and J both start a fresh score.
 
 The bottom panel shows fuel, speed in km/h and three motorcycles for lives.
 Fuel use follows throttle input. Coasting, braking and waiting cost nothing.
-A full tank gives 29 seconds of full throttle. An empty bike can still coast
+By default, a full tank gives 29 seconds of full throttle. An empty bike can still coast
 and brake.
 
-**Refueling** — Stop with both wheels down on the amber strip at 138 m or
-280 m and release the throttle. The bar turns green while filling. An empty
-tank takes three seconds to fill. Ride away whenever you're ready. A single
+**Refueling** — Stop with both wheels down on an amber strip and
+release the throttle. The demo has pumps at 138 m and 280 m. The bar turns green while filling. An empty
+tank takes three seconds to fill. Ride away whenever you're ready. On the demo, a single
 outbound stop can cover the return trip. Adjust `tank_seconds` and
 `refuel_time` in the physics configuration to tune the timing.
 
 The HP segments beneath the motorcycles show hits remaining on the current
-life. Each life starts with 100 health. Landing upside down or hitting the roof
-costs 25 health per impact. Emptying the health bar costs one life. If any
+life. Each life starts with 100 health. Landing upside down, hitting the roof or crashing
+into a wall costs 25 health per impact. Wall hits count when the wheels or
+chassis strike a steep face at over 4 m/s perpendicular to the surface.
+Wall contacts within 0.25 seconds of the first hit count as one crash.
+Emptying the health bar costs one life. If any
 remain, health refills in place. Losing the last life ends the run.
 Press R or J to restart with all three lives.
 

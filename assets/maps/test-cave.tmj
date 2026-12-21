@@ -1,0 +1,418 @@
+{
+ "compressionlevel": -1,
+ "height": 48,
+ "width": 200,
+ "infinite": false,
+ "orientation": "orthogonal",
+ "renderorder": "right-down",
+ "tilewidth": 32,
+ "tileheight": 32,
+ "tiledversion": "1.10.2",
+ "version": "1.10",
+ "type": "map",
+ "nextlayerid": 3,
+ "nextobjectid": 13,
+ "properties": [
+  {
+   "name": "pixels_per_metre",
+   "type": "float",
+   "value": 32
+  },
+  {
+   "name": "tank_seconds",
+   "type": "float",
+   "value": 12
+  }
+ ],
+ "tilesets": [],
+ "layers": [
+  {
+   "id": 2,
+   "name": "terrain",
+   "type": "objectgroup",
+   "draworder": "topdown",
+   "opacity": 1,
+   "visible": true,
+   "x": 0,
+   "y": 0,
+   "objects": [
+    {
+     "id": 1,
+     "name": "left wall",
+     "class": "wall",
+     "type": "wall",
+     "x": 0,
+     "y": 128,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "polyline": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 0,
+       "y": 1408
+      }
+     ],
+     "properties": [
+      {
+       "name": "samples",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "name": "right wall",
+     "class": "wall",
+     "type": "wall",
+     "x": 6080,
+     "y": 1536,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "polyline": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 0,
+       "y": -1408
+      }
+     ],
+     "properties": [
+      {
+       "name": "samples",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 3,
+     "name": "cave roof",
+     "class": "ceiling",
+     "type": "ceiling",
+     "x": 0,
+     "y": 128,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "polyline": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 2752,
+       "y": 0
+      },
+      {
+       "x": 3072,
+       "y": 448
+      },
+      {
+       "x": 3232,
+       "y": 621
+      },
+      {
+       "x": 3392,
+       "y": 669
+      },
+      {
+       "x": 3616,
+       "y": 640
+      },
+      {
+       "x": 4064,
+       "y": 0
+      },
+      {
+       "x": 6080,
+       "y": 0
+      }
+     ],
+     "properties": [
+      {
+       "name": "samples",
+       "type": "int",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": 4,
+     "name": "upper road",
+     "class": "floor",
+     "type": "floor",
+     "x": 0,
+     "y": 896,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "polyline": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 704,
+       "y": 0
+      },
+      {
+       "x": 1088,
+       "y": -16.0
+      },
+      {
+       "x": 1440,
+       "y": 0
+      }
+     ],
+     "properties": [
+      {
+       "name": "corners",
+       "type": "string",
+       "value": "0,3"
+      }
+     ]
+    },
+    {
+     "id": 5,
+     "name": "lower road, tunnel and chamber",
+     "class": "floor",
+     "type": "floor",
+     "x": 1440,
+     "y": 896,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "polyline": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 128,
+       "y": 44.8
+      },
+      {
+       "x": 352,
+       "y": 240.0
+      },
+      {
+       "x": 640,
+       "y": 368.0
+      },
+      {
+       "x": 864,
+       "y": 384
+      },
+      {
+       "x": 1440,
+       "y": 384
+      },
+      {
+       "x": 2080,
+       "y": 384
+      },
+      {
+       "x": 2528,
+       "y": 352
+      },
+      {
+       "x": 2976,
+       "y": 384
+      },
+      {
+       "x": 3424,
+       "y": 368.0
+      },
+      {
+       "x": 3872,
+       "y": 384
+      },
+      {
+       "x": 4640,
+       "y": 384
+      }
+     ],
+     "properties": [
+      {
+       "name": "corners",
+       "type": "string",
+       "value": "0,11"
+      }
+     ]
+    },
+    {
+     "id": 6,
+     "name": "upper road takeoff",
+     "class": "rock",
+     "type": "rock",
+     "x": 1792,
+     "y": 896,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "polygon": [
+      {
+       "x": 0,
+       "y": 72.0
+      },
+      {
+       "x": 256,
+       "y": 0
+      },
+      {
+       "x": 608,
+       "y": 0
+      },
+      {
+       "x": 768,
+       "y": 0
+      },
+      {
+       "x": 928,
+       "y": -48.0
+      },
+      {
+       "x": 928,
+       "y": 300.8
+      },
+      {
+       "x": 512,
+       "y": 300.8
+      },
+      {
+       "x": 64,
+       "y": 91.2
+      }
+     ],
+     "properties": [
+      {
+       "name": "corners",
+       "type": "string",
+       "value": "0,4,5,6,7"
+      }
+     ]
+    },
+    {
+     "id": 12,
+     "name": "upper road landing",
+     "class": "rock",
+     "type": "rock",
+     "x": 3072.0,
+     "y": 896,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "polygon": [
+      {
+       "x": 0.0,
+       "y": 0.0
+      },
+      {
+       "x": 288.0,
+       "y": 32.0
+      },
+      {
+       "x": 576.0,
+       "y": 32.0
+      },
+      {
+       "x": 576.0,
+       "y": 300.8
+      },
+      {
+       "x": 0.0,
+       "y": 300.8
+      }
+     ],
+     "properties": [
+      {
+       "name": "corners",
+       "type": "string",
+       "value": "0,2,3,4"
+      }
+     ]
+    },
+    {
+     "id": 7,
+     "name": "start",
+     "class": "spawn",
+     "type": "spawn",
+     "x": 192,
+     "y": 864,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true
+    },
+    {
+     "id": 8,
+     "name": "jump start",
+     "class": "jump_spawn",
+     "type": "jump_spawn",
+     "x": 2368,
+     "y": 864,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true
+    },
+    {
+     "id": 9,
+     "name": "EVIL line",
+     "class": "turnaround",
+     "type": "turnaround",
+     "x": 5440,
+     "y": 1280,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true
+    },
+    {
+     "id": 10,
+     "name": "tunnel pump",
+     "class": "fuel_station",
+     "type": "fuel_station",
+     "x": 2592,
+     "y": 1280,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true
+    },
+    {
+     "id": 11,
+     "name": "pump 2",
+     "class": "fuel_station",
+     "type": "fuel_station",
+     "x": 4800,
+     "y": 1264.0,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true
+    }
+   ]
+  }
+ ]
+}

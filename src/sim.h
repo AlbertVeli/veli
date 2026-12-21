@@ -22,6 +22,7 @@ typedef struct veli_input {
 enum { VELI_MAX_LIVES = 3, VELI_MAX_HEALTH = 100, VELI_DAMAGE = 25, VELI_FLIP_BONUS = 500 };
 
 #define VELI_PUMP_RADIUS 3.5f
+#define VELI_PUMP_HEIGHT_TOLERANCE 1.5f
 // Distance beyond the terrain extents before the bike counts as lost.
 #define VELI_BOUNDS_MARGIN 20.0f
 
@@ -45,7 +46,10 @@ typedef struct veli_sim {
     unsigned int flips;
     unsigned long last_flip_step;
     bool touching_roof;
+    unsigned long last_wall_hit_step;
     b2ShapeId roof;
+    b2ChainId roof_chains[VELI_MAX_CONTOURS];
+    int roof_chain_count;
     b2ShapeId helmet;
     veli_params params;
     b2WorldId world;
@@ -61,10 +65,16 @@ typedef struct veli_sim {
     unsigned long steps;
 } veli_sim;
 
+#define VELI_ROOF_CATEGORY 2u
+
 // Terrain is an open polyline, left to right. spawn_angle is in radians.
 bool veli_sim_init(veli_sim *sim, const veli_params *params,
                    const b2Vec2 *terrain, int terrain_count, b2Vec2 spawn,
                    float spawn_angle);
+// Builds collision for every contour of the map from its sampled points.
+// Contours marked roof cost health on contact.
+bool veli_sim_init_map(veli_sim *sim, const veli_params *params,
+                       const veli_map *map, b2Vec2 spawn, float spawn_angle);
 void veli_sim_destroy(veli_sim *sim);
 
 void veli_sim_add_roof(veli_sim *sim, b2Segment roof);

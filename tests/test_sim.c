@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "game.h"
@@ -32,10 +33,52 @@ static void run(veli_sim *sim, float seconds, veli_input in)
     }
 }
 
+static const b2Vec2 *demo_ground(int *count)
+{
+    return veli_map_points(&demo, 0, count);
+}
+
+static b2Segment demo_roof(void)
+{
+    int n;
+    const b2Vec2 *p = veli_map_points(&demo, 1, &n);
+    return (b2Segment){p[0], p[1]};
+}
+
 static void make_sim(veli_sim *sim, const veli_params *params, b2Vec2 spawn,
                      float angle)
 {
-    CHECK(veli_sim_init(sim, params, demo.ground, demo.count, spawn, angle));
+    int n;
+    const b2Vec2 *ground = demo_ground(&n);
+    CHECK(veli_sim_init(sim, params, ground, n, spawn, angle));
+}
+
+static void test_demo_contours(void)
+{
+    CHECK(demo.contour_count == 2);
+    int n;
+    const b2Vec2 *ground = demo_ground(&n);
+    CHECK(n == demo.contours[0].count && n >= 2);
+    CHECK(ground[0].x < ground[n - 1].x);
+    CHECK(demo.contours[0].solid == VELI_SOLID_RIGHT);
+    CHECK(demo.contours[1].solid == VELI_SOLID_LEFT);
+
+    // Sampling a smoothed closed contour adds points and keeps the others.
+    veli_map map = demo;
+    veli_contour *rock = &map.contours[map.contour_count++];
+    *rock = (veli_contour){.count = 4, .closed = true, .samples = 5};
+    rock->points[0] = (b2Vec2){0, 0};
+    rock->points[1] = (b2Vec2){4, 0};
+    rock->points[2] = (b2Vec2){4, 4};
+    rock->points[3] = (b2Vec2){0, 4};
+    CHECK(veli_map_sample(&map));
+    int rock_n;
+    veli_map_points(&map, 2, &rock_n);
+    CHECK(rock_n == 20);
+    veli_map_points(&map, 0, &n);
+    CHECK(n == demo.contours[0].count);
+    rock->count = 2;
+    CHECK(!veli_map_sample(&map));
 }
 
 static void test_params(void)
@@ -66,10 +109,12 @@ static void test_invalid_params(void)
     // Direct callers bypass the text parser.
     veli_sim sim;
     p.gravity = NAN;
-    CHECK(!veli_sim_init(&sim, &p, demo.ground, demo.count, demo.spawn, 0));
+    int n;
+    const b2Vec2 *ground = demo_ground(&n);
+    CHECK(!veli_sim_init(&sim, &p, ground, n, demo.spawn, 0));
     p.gravity = 10;
     p.suspension_lower = p.suspension_upper + 1;
-    CHECK(!veli_sim_init(&sim, &p, demo.ground, demo.count, demo.spawn, 0));
+    CHECK(!veli_sim_init(&sim, &p, ground, n, demo.spawn, 0));
 }
 
 static void test_file_errors(void)
@@ -104,7 +149,7 @@ static void test_file_errors(void)
         if (inputs[i] && inputs[i][0] == '{') {
             veli_map map = demo;
             CHECK(!veli_map_load(&map, path, err, sizeof err));
-            CHECK(map.spawn.x == demo.spawn.x && map.count == demo.count);
+            CHECK(map.spawn.x == demo.spawn.x && map.contour_count == demo.contour_count);
         } else {
             veli_params p;
             veli_params_defaults(&p);
@@ -136,6 +181,74 @@ static void test_recovery_clearance(void)
     CHECK(b2Body_GetRotation(sim.chassis).c > 0.5f);
     CHECK(pos.y - 0.7f * pos.x > 0 && pos.y - 0.7f * pos.x < 1);
     veli_sim_destroy(&sim);
+}
+
+static void add_contour(veli_map *map, const b2Vec2 *pts, int n, bool closed,
+                        veli_solid_side solid, bool roof, bool corners)
+{
+    veli_contour *c = &map->contours[map->contour_count++];
+    *c = (veli_contour){.count = n, .closed = closed, .solid = solid,
+                        .roof = roof, .samples = corners ? 4 : 1};
+    for (int i = 0; i < n; i++) {
+        c->points[i] = pts[i];
+        c->corner[i] = corners;
+    }
+}
+
+static void test_map_collisions(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_map *map = calloc(1, sizeof *map);
+    CHECK(map != NULL);
+    if (!map) {
+        return;
+    }
+    b2Vec2 floor[] = {{-20, 0}, {20, 0}};
+    b2Vec2 low[] = {{-20, 1.2f}, {20, 1.2f}};
+    add_contour(map, floor, 2, false, VELI_SOLID_RIGHT, false, false);
+    add_contour(map, low, 2, false, VELI_SOLID_LEFT, true, false);
+    CHECK(veli_map_sample(map));
+
+    // A roof contour hurts and is solid from below.
+    veli_sim sim;
+    CHECK(veli_sim_init_map(&sim, &p, map, (b2Vec2){0, 0.3f}, pi));
+    run(&sim, 5, (veli_input){0});
+    CHECK(b2Body_GetRotation(sim.chassis).c < 0);
+    CHECK(sim.health == 75);
+    veli_sim_destroy(&sim);
+
+    // Seen from above, the same ceiling is open and the floor still holds.
+    CHECK(veli_sim_init_map(&sim, &p, map, (b2Vec2){0, 4}, 0));
+    run(&sim, 4, (veli_input){0});
+    CHECK(b2Body_GetPosition(sim.chassis).y < 1.0f);
+    CHECK(b2Body_GetPosition(sim.chassis).y > 0.3f);
+    veli_sim_destroy(&sim);
+
+    // A closed clockwise contour with its solid side on the right is rock.
+    map->contour_count = 1;
+    b2Vec2 rock[] = {{0, 0}, {0, 2}, {4, 2}, {4, 0}};
+    add_contour(map, rock, 4, true, VELI_SOLID_RIGHT, false, true);
+    CHECK(veli_map_sample(map));
+    CHECK(veli_sim_init_map(&sim, &p, map, (b2Vec2){2, 4}, 0));
+    run(&sim, 4, (veli_input){0});
+    CHECK(b2Body_GetPosition(sim.chassis).y > 2.3f);
+    veli_sim_destroy(&sim);
+
+    // Nudging the wall under light power is harmless.
+    CHECK(veli_sim_init_map(&sim, &p, map, (b2Vec2){-2, 0.6f}, 0));
+    run(&sim, 3, (veli_input){.throttle = 0.1f});
+    CHECK(b2Body_GetPosition(sim.chassis).x > -1);
+    CHECK(sim.health == VELI_MAX_HEALTH);
+    veli_sim_destroy(&sim);
+
+    CHECK(veli_sim_init_map(&sim, &p, map, (b2Vec2){-8, 0.6f}, 0));
+    run(&sim, 8, (veli_input){.throttle = 1});
+    CHECK(b2Body_GetPosition(sim.chassis).x < 0.0f);
+    CHECK(b2Body_GetPosition(sim.chassis).x > -3.0f);
+    CHECK(sim.health == VELI_MAX_HEALTH - VELI_DAMAGE);
+    veli_sim_destroy(&sim);
+    free(map);
 }
 
 static void test_speculative_contacts(void)
@@ -203,6 +316,60 @@ static void test_throttle_and_brake(void)
     veli_sim_destroy(&sim);
 }
 
+static void test_stopping_distance(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_sim sim;
+    b2Vec2 flat[] = {{-10, 0}, {100, 0}};
+    CHECK(veli_sim_init(&sim, &p, flat, 2, (b2Vec2){0, 1}, 0));
+    run(&sim, 1, (veli_input){0});
+    run(&sim, 3.125f, (veli_input){.throttle = 1});
+    float distance = b2Body_GetPosition(sim.chassis).x;
+    CHECK(b2Body_GetLinearVelocity(sim.chassis).x > 19);
+    run(&sim, 3, (veli_input){.brake = 1});
+    CHECK(fabsf(b2Body_GetLinearVelocity(sim.chassis).x) < 0.1f);
+    CHECK(b2Body_GetPosition(sim.chassis).x - distance < distance);
+    CHECK(sim.health == VELI_MAX_HEALTH && sim.lives == VELI_MAX_LIVES);
+    veli_sim_destroy(&sim);
+}
+
+static void test_ground_lean(int direction, bool stoppie)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_sim sim;
+    b2Vec2 flat[] = {{-100, 0}, {100, 0}};
+    CHECK(veli_sim_init(&sim, &p, flat, 2, (b2Vec2){0, 1}, 0));
+    if (direction < 0) {
+        veli_sim_switch_direction(&sim);
+    }
+    run(&sim, 1, (veli_input){0});
+    if (stoppie) {
+        // Leaning forward at rest must not lift the rear wheel.
+        run(&sim, 1, (veli_input){.brake = 1, .lean = -1});
+        CHECK(b2Body_GetPosition(sim.wheel_rear).y < p.wheel_radius + 0.02f);
+        run(&sim, 2.5f, (veli_input){.throttle = 1});
+    }
+
+    veli_input stunt = stoppie ? (veli_input){.brake = 1, .lean = -1}
+                               : (veli_input){.throttle = 1, .lean = 1};
+    b2BodyId lifted = stoppie ? sim.wheel_rear : sim.wheel_front;
+    b2BodyId planted = stoppie ? sim.wheel_front : sim.wheel_rear;
+    run(&sim, 0.75f, stunt);
+    for (int i = 0; i < 3; i++) {
+        run(&sim, 0.25f, stunt);
+        CHECK(b2Body_GetPosition(lifted).y > p.wheel_radius + 0.2f);
+        CHECK(fabsf(b2Body_GetPosition(planted).y - p.wheel_radius) < 0.02f);
+        CHECK(direction * b2Body_GetLinearVelocity(sim.chassis).x > 1);
+    }
+    run(&sim, 1, (veli_input){0});
+    CHECK(fabsf(b2Body_GetPosition(lifted).y - p.wheel_radius) < 0.02f);
+    CHECK(fabsf(b2Body_GetPosition(planted).y - p.wheel_radius) < 0.02f);
+    CHECK(sim.health == VELI_MAX_HEALTH && sim.lives == VELI_MAX_LIVES);
+    veli_sim_destroy(&sim);
+}
+
 static void test_switch_direction(void)
 {
     veli_params p;
@@ -230,7 +397,7 @@ static void test_demo_jump(float start, float lip, float end, float min_airtime)
     make_sim(&sim, &p, (b2Vec2){start, 1.0f}, 0.0f);
 
     // Ignore the initial drop from spawn and brief contact loss on bumps.
-    veli_sim_add_roof(&sim, demo.roof);
+    veli_sim_add_roof(&sim, demo_roof());
     int flight_steps = 0;
     bool landed = false;
     for (int i = 0; i < 15 * p.physics_hz; i++) {
@@ -584,14 +751,21 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s\n", err);
         return 1;
     }
+    test_demo_contours();
     test_params();
     test_invalid_params();
     test_file_errors();
     test_recovery_clearance();
+    test_map_collisions();
     test_speculative_contacts();
     test_glide_factor();
     test_settles_on_ground();
     test_throttle_and_brake();
+    test_stopping_distance();
+    for (int direction = -1; direction <= 1; direction += 2) {
+        test_ground_lean(direction, false);
+        test_ground_lean(direction, true);
+    }
     test_switch_direction();
     test_demo_jump(0, 34, 72, 0.5f);
     test_demo_jump(0, 178, 246, 2.0f);

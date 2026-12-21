@@ -55,7 +55,7 @@ pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
 pkg_check_modules(CJSON REQUIRED IMPORTED_TARGET libcjson>=1.7.13)
 
 # Simulation core: no SDL, so tests can run headless.
-add_library(veli_core STATIC src/game.c src/params.c src/sim.c src/terrain.c)
+add_library(veli_core STATIC src/game.c src/params.c src/sim.c src/spline.c src/terrain.c src/tiled.c)
 target_include_directories(veli_core PUBLIC src)
 target_link_libraries(veli_core PUBLIC box2d::box2d PRIVATE PkgConfig::CJSON)
 if(NOT MSVC)
@@ -90,9 +90,23 @@ if(BUILD_TESTING)
     veli_target_defaults(test_sim)
     add_test(NAME sim COMMAND test_sim "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.json")
 
+    add_executable(test_spline tests/test_spline.c)
+    target_link_libraries(test_spline PRIVATE veli_core)
+    veli_target_defaults(test_spline)
+    add_test(NAME spline COMMAND test_spline)
+
+    add_executable(test_tiled tests/test_tiled.c)
+    target_link_libraries(test_tiled PRIVATE veli_core PkgConfig::CJSON)
+    veli_target_defaults(test_tiled)
+    add_test(NAME tiled COMMAND test_tiled "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj")
+
     # The dummy video driver lets the full game loop run without a display.
     add_test(NAME smoke COMMAND veli --frames 120)
-    set_tests_properties(smoke PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+    add_test(NAME smoke_spline
+             COMMAND veli --frames 120 --map "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/spline-demo.json")
+    add_test(NAME smoke_cave
+             COMMAND veli --frames 120 --map "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj")
+    set_tests_properties(smoke smoke_spline smoke_cave PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
 endif()
 install(TARGETS veli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(DIRECTORY assets DESTINATION ${CMAKE_INSTALL_DATADIR}/veli PATTERN ".gitkeep" EXCLUDE)

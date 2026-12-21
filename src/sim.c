@@ -25,6 +25,7 @@ static b2BodyId create_wheel(const veli_sim *sim, b2Vec2 chassis_pos,
     b2BodyId body = b2CreateBody(sim->world, &bd);
 
     b2ShapeDef sd = b2DefaultShapeDef();
+    sd.enableHitEvents = true;
     sd.density = p->wheel_density;
     sd.material.friction = p->wheel_friction;
     b2Circle circle = {{0.0f, 0.0f}, p->wheel_radius};
@@ -59,57 +60,95 @@ static void save_checkpoint(veli_sim *sim)
     sim->checkpoint.front = b2Body_GetPosition(sim->wheel_front);
 }
 
-bool veli_sim_init(veli_sim *sim, const veli_params *params,
-                   const b2Vec2 *terrain, int terrain_count, b2Vec2 spawn,
-                   float spawn_angle)
+static void add_helmet(veli_sim *sim);
+
+// Chains collide on their right-hand side, so a contour whose solid side is
+// on its right is stored reversed.
+static bool add_chain(veli_sim *sim, const b2Vec2 *points, int count, bool closed,
+                      veli_solid_side solid, bool roof)
 {
-    if (terrain_count < 2 || !veli_params_valid(params) ||
-        !b2IsValidVec2(spawn) || !isfinite(spawn_angle)) {
+    if (count < (closed ? 3 : 2) ||
+        (roof && sim->roof_chain_count == VELI_MAX_CONTOURS)) {
+        return false;
+    }
+    b2Vec2 *pts = malloc((size_t)count * sizeof *pts);
+    if (!pts) {
+        return false;
+    }
+    for (int i = 0; i < count; i++) {
+        pts[i] = solid == VELI_SOLID_RIGHT ? points[count - 1 - i] : points[i];
+    }
+    b2SurfaceMaterial material = b2DefaultSurfaceMaterial();
+    material.friction = sim->params.ground_friction;
+    b2ChainDef cd = b2DefaultChainDef();
+    cd.points = pts;
+    cd.pointCount = count;
+    cd.materials = &material;
+    cd.materialCount = 1;
+    cd.isLoop = closed;
+    if (roof) {
+        cd.filter.categoryBits = VELI_ROOF_CATEGORY;
+    }
+    if (!closed) {
+        b2Vec2 head = b2Normalize(b2Sub(pts[0], pts[1]));
+        b2Vec2 tail = b2Normalize(b2Sub(pts[count - 1], pts[count - 2]));
+        cd.ghost1 = b2Add(pts[0], head);
+        cd.ghost2 = b2Add(pts[count - 1], tail);
+    }
+    b2ChainId chain = b2CreateChain(sim->ground, &cd);
+    free(pts);
+    if (closed && !roof) {
+        // The right-hand normal points down on left-to-right segments.
+        // Let the helmet hit these without treating the road above as a roof.
+        b2ShapeId *segments = malloc((size_t)count * sizeof *segments);
+        if (!segments) {
+            return false;
+        }
+        int n = b2Chain_GetSegments(chain, segments, count);
+        for (int i = 0; i < n; i++) {
+            b2Segment edge = b2Shape_GetChainSegment(segments[i]).segment;
+            if (edge.point2.x > edge.point1.x) {
+                b2Filter filter = cd.filter;
+                filter.categoryBits = VELI_ROOF_CATEGORY;
+                b2Shape_SetFilter(segments[i], filter);
+            }
+        }
+        free(segments);
+    }
+    if (roof) {
+        sim->roof_chains[sim->roof_chain_count++] = chain;
+    }
+    return true;
+}
+
+static bool init_world(veli_sim *sim, const veli_params *params, b2Vec2 spawn,
+                       float spawn_angle, float min_x, float max_x, float min_y)
+{
+    if (!veli_params_valid(params) || !b2IsValidVec2(spawn) || !isfinite(spawn_angle)) {
         return false;
     }
     *sim = (veli_sim){.params = *params, .direction = 1, .fuel = 1,
                       .lives = VELI_MAX_LIVES, .health = VELI_MAX_HEALTH};
 
     sim->min_x = sim->max_x = spawn.x;
-    veli_game_reset(&sim->game, spawn.x, terrain[terrain_count - 1].x);
-    sim->bounds_min_x = terrain[0].x - VELI_BOUNDS_MARGIN;
-    sim->bounds_max_x = terrain[terrain_count - 1].x + VELI_BOUNDS_MARGIN;
-    sim->bounds_min_y = terrain[0].y;
-    for (int i = 1; i < terrain_count; i++) {
-        sim->bounds_min_x = fminf(sim->bounds_min_x, terrain[i].x - VELI_BOUNDS_MARGIN);
-        sim->bounds_max_x = fmaxf(sim->bounds_max_x, terrain[i].x + VELI_BOUNDS_MARGIN);
-        sim->bounds_min_y = fminf(sim->bounds_min_y, terrain[i].y);
-    }
-    sim->bounds_min_y -= VELI_BOUNDS_MARGIN;
+    veli_game_reset(&sim->game, spawn.x, max_x);
+    sim->bounds_min_x = min_x - VELI_BOUNDS_MARGIN;
+    sim->bounds_max_x = max_x + VELI_BOUNDS_MARGIN;
+    sim->bounds_min_y = min_y - VELI_BOUNDS_MARGIN;
 
     b2WorldDef wd = b2DefaultWorldDef();
+    wd.hitEventThreshold = 4.0f; // Minimum speed into a wall, in m/s.
     wd.gravity = (b2Vec2){0.0f, -params->gravity};
     sim->world = b2CreateWorld(&wd);
 
     b2BodyDef gd = b2DefaultBodyDef();
     sim->ground = b2CreateBody(sim->world, &gd);
-    b2SurfaceMaterial material = b2DefaultSurfaceMaterial();
-    material.friction = params->ground_friction;
-    // Chains are one-sided and solid below a right-to-left segment, so the
-    // left-to-right terrain is stored reversed.
-    b2Vec2 *reversed = malloc((size_t)terrain_count * sizeof *reversed);
-    if (!reversed) {
-        b2DestroyWorld(sim->world);
-        return false;
-    }
-    for (int i = 0; i < terrain_count; i++) {
-        reversed[i] = terrain[terrain_count - 1 - i];
-    }
-    b2ChainDef cd = b2DefaultChainDef();
-    cd.points = reversed;
-    cd.pointCount = terrain_count;
-    cd.materials = &material;
-    cd.materialCount = 1;
-    cd.ghost1 = b2Add(reversed[0], (b2Vec2){1.0f, 0.0f});
-    cd.ghost2 = b2Add(reversed[terrain_count - 1], (b2Vec2){-1.0f, 0.0f});
-    b2CreateChain(sim->ground, &cd);
-    free(reversed);
+    return true;
+}
 
+static void create_bike(veli_sim *sim, b2Vec2 spawn, float spawn_angle)
+{
+    const veli_params *params = &sim->params;
     b2Rot rot = b2MakeRot(spawn_angle);
     b2BodyDef bd = b2DefaultBodyDef();
     bd.type = b2_dynamicBody;
@@ -117,6 +156,7 @@ bool veli_sim_init(veli_sim *sim, const veli_params *params,
     bd.rotation = rot;
     sim->chassis = b2CreateBody(sim->world, &bd);
     b2ShapeDef sd = b2DefaultShapeDef();
+    sd.enableHitEvents = true;
     sd.density = params->chassis_density;
     b2Polygon box =
         b2MakeBox(params->chassis_half_width, params->chassis_half_height);
@@ -129,6 +169,68 @@ bool veli_sim_init(veli_sim *sim, const veli_params *params,
     sim->joint_front =
         create_suspension(sim, sim->wheel_front, params->wheel_base_half);
     save_checkpoint(sim);
+}
+
+bool veli_sim_init(veli_sim *sim, const veli_params *params,
+                   const b2Vec2 *terrain, int terrain_count, b2Vec2 spawn,
+                   float spawn_angle)
+{
+    if (terrain_count < 2) {
+        return false;
+    }
+    float min_x = terrain[0].x, max_x = min_x, min_y = terrain[0].y;
+    for (int i = 1; i < terrain_count; i++) {
+        min_x = fminf(min_x, terrain[i].x);
+        max_x = fmaxf(max_x, terrain[i].x);
+        min_y = fminf(min_y, terrain[i].y);
+    }
+    if (!init_world(sim, params, spawn, spawn_angle, min_x, max_x, min_y)) {
+        return false;
+    }
+    if (!add_chain(sim, terrain, terrain_count, false, VELI_SOLID_RIGHT, false)) {
+        b2DestroyWorld(sim->world);
+        return false;
+    }
+    create_bike(sim, spawn, spawn_angle);
+    return true;
+}
+
+bool veli_sim_init_map(veli_sim *sim, const veli_params *params,
+                       const veli_map *map, b2Vec2 spawn, float spawn_angle)
+{
+    if (map->contour_count < 1) {
+        return false;
+    }
+    float min_x = map->sampled[0].x, max_x = min_x, min_y = map->sampled[0].y;
+    for (int c = 0; c < map->contour_count; c++) {
+        int n;
+        const b2Vec2 *p = veli_map_points(map, c, &n);
+        for (int i = 0; i < n; i++) {
+            min_x = fminf(min_x, p[i].x);
+            max_x = fmaxf(max_x, p[i].x);
+            min_y = fminf(min_y, p[i].y);
+        }
+    }
+    veli_params settings = *params;
+    if (map->tank_seconds != 0) {
+        settings.tank_seconds = map->tank_seconds;
+    }
+    if (!init_world(sim, &settings, spawn, spawn_angle, min_x, max_x, min_y)) {
+        return false;
+    }
+    for (int c = 0; c < map->contour_count; c++) {
+        const veli_contour *k = &map->contours[c];
+        int n;
+        const b2Vec2 *p = veli_map_points(map, c, &n);
+        if (!add_chain(sim, p, n, k->closed, k->solid, k->roof)) {
+            b2DestroyWorld(sim->world);
+            sim->world = b2_nullWorldId;
+            return false;
+        }
+    }
+    sim->stations = map->stations;
+    create_bike(sim, spawn, spawn_angle);
+    add_helmet(sim);
     return true;
 }
 
@@ -140,19 +242,22 @@ b2Circle veli_helmet(const veli_sim *sim, float lean)
                       0.14f};
 }
 
-void veli_sim_add_roof(veli_sim *sim, b2Segment roof)
+static void add_helmet(veli_sim *sim)
 {
-    const unsigned roof_category = 2;
-    b2ShapeDef sd = b2DefaultShapeDef();
-    sd.filter.categoryBits = roof_category;
-    sim->roof = b2CreateSegmentShape(sim->ground, &sd, &roof);
-
     // Keep the helmet out of suspension and ground contacts.
-    sd = b2DefaultShapeDef();
-    sd.filter.maskBits = roof_category;
+    b2ShapeDef sd = b2DefaultShapeDef();
+    sd.filter.maskBits = VELI_ROOF_CATEGORY;
     sd.density = 0;
     b2Circle helmet = veli_helmet(sim, 0);
     sim->helmet = b2CreateCircleShape(sim->chassis, &sd, &helmet);
+}
+
+void veli_sim_add_roof(veli_sim *sim, b2Segment roof)
+{
+    b2ShapeDef sd = b2DefaultShapeDef();
+    sd.filter.categoryBits = VELI_ROOF_CATEGORY;
+    sim->roof = b2CreateSegmentShape(sim->ground, &sd, &roof);
+    add_helmet(sim);
 }
 
 void veli_sim_destroy(veli_sim *sim)
@@ -230,15 +335,53 @@ static bool body_touching(b2BodyId body)
     return body_contact(body, false);
 }
 
-static bool roof_touching(const veli_sim *sim)
+static bool shape_touching(b2ShapeId shape)
 {
-    if (B2_IS_NULL(sim->roof)) {
+    // Chassis, helmet and both wheels can touch the same segment.
+    b2ContactData contacts[4];
+    int n = b2Shape_GetContactData(shape, contacts, 4);
+    return interacting(contacts, n);
+}
+
+static bool hit_wall(veli_sim *sim)
+{
+    // One crash can generate several wheel and chassis hits over a few steps.
+    if (sim->last_wall_hit_step &&
+        sim->steps - sim->last_wall_hit_step < 0.25f * sim->params.physics_hz) {
         return false;
     }
-    // Chassis, helmet and both wheels can touch the roof.
-    b2ContactData contacts[4];
-    int n = b2Shape_GetContactData(sim->roof, contacts, 4);
-    return interacting(contacts, n);
+    b2ContactEvents events = b2World_GetContactEvents(sim->world);
+    for (int i = 0; i < events.hitCount; i++) {
+        const b2ContactHitEvent *hit = &events.hitEvents[i];
+        // Only count impacts against steep terrain faces.
+        if (fabsf(hit->normal.x) >= 0.9f &&
+            (B2_ID_EQUALS(b2Shape_GetBody(hit->shapeIdA), sim->ground) ||
+             B2_ID_EQUALS(b2Shape_GetBody(hit->shapeIdB), sim->ground))) {
+            sim->last_wall_hit_step = sim->steps;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool roof_touching(const veli_sim *sim)
+{
+    if (B2_IS_NON_NULL(sim->helmet) && shape_touching(sim->helmet)) {
+        return true;
+    }
+    if (B2_IS_NON_NULL(sim->roof) && shape_touching(sim->roof)) {
+        return true;
+    }
+    for (int i = 0; i < sim->roof_chain_count; i++) {
+        b2ShapeId segments[VELI_MAX_CONTOUR_POINTS];
+        int n = b2Chain_GetSegments(sim->roof_chains[i], segments, VELI_MAX_CONTOUR_POINTS);
+        for (int j = 0; j < n; j++) {
+            if (b2Shape_GetContactCapacity(segments[j]) > 0 && shape_touching(segments[j])) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool veli_sim_is_airborne(const veli_sim *sim)
@@ -373,6 +516,7 @@ static void respawn(veli_sim *sim)
     sim->refueling = false;
     sim->air_rotation = 0;
     sim->touching_roof = false;
+    sim->last_wall_hit_step = 0;
     sim->inverted_steps = 0;
 }
 
@@ -385,11 +529,42 @@ static bool stopped_at_pump(const veli_sim *sim, b2Vec2 pos)
     for (int i = 0; i < sim->stations.count; i++) {
         b2Vec2 pump = sim->stations.points[i];
         if (fabsf(pos.x - pump.x) <= VELI_PUMP_RADIUS &&
-            fabsf(pos.y - pump.y) <= 1.5f) {
+            fabsf(pos.y - pump.y) <= VELI_PUMP_HEIGHT_TOLERANCE) {
             return body_touching(sim->wheel_rear) && body_touching(sim->wheel_front);
         }
     }
     return false;
+}
+
+static void apply_ground_lean(veli_sim *sim, const veli_input *in, float throttle)
+{
+    bool braking = in->brake > 0;
+    float lean = braking ? -in->lean : in->lean;
+    if (lean <= 0 || (!braking && throttle <= 0)) {
+        return;
+    }
+
+    b2Rot rot = b2Body_GetRotation(sim->chassis);
+    b2BodyId support = braking ? sim->wheel_front : sim->wheel_rear;
+    if (rot.c < 0.7f || !body_contact(support, true)) {
+        return;
+    }
+    float strength = throttle;
+    if (braking) {
+        // Fade the stoppie as forward motion runs out.
+        float speed = sim->direction * b2Body_GetLinearVelocity(sim->chassis).x;
+        strength = in->brake * b2ClampFloat(speed / 4.0f, 0, 1);
+    }
+
+    // A damped spring models the rider balancing at about 20 degrees.
+    // Box2D still determines wheel lift, grip and touchdown.
+    float sign = braking ? -sim->direction : sim->direction;
+    float target = sign * 0.34f * lean;
+    float error = target - b2Rot_GetAngle(rot);
+    float rate = b2Body_GetAngularVelocity(sim->chassis);
+    float torque = 2500.0f * error - 500.0f * rate;
+    float limit = 850.0f * lean;
+    b2Body_ApplyTorque(sim->chassis, strength * b2ClampFloat(torque, -limit, limit), true);
 }
 
 void veli_sim_step(veli_sim *sim, const veli_input *in)
@@ -436,6 +611,8 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
         b2Body_ApplyTorque(sim->chassis,
                            sim->direction * p->air_torque * in->lean, true);
         apply_glide(sim);
+    } else {
+        apply_ground_lean(sim, in, throttle);
     }
 
     float previous_x = b2Body_GetPosition(sim->chassis).x;
@@ -461,7 +638,8 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
     bool roof = roof_touching(sim);
     bool inverted = !roof && b2Body_GetRotation(sim->chassis).c < -0.5f &&
                     body_touching(sim->chassis);
-    if ((roof && !sim->touching_roof) || (inverted && !sim->inverted_steps)) {
+    if (hit_wall(sim) || (roof && !sim->touching_roof) ||
+        (inverted && !sim->inverted_steps)) {
         sim->health -= VELI_DAMAGE;
         if (sim->health <= 0) {
             lose_life(sim);

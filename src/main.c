@@ -320,6 +320,7 @@ static void draw_start_screen(const view *v)
         draw_text(v, controls[i][1], x + 67 * scale, y + 3 * scale, scale);
     }
 
+    draw_centered_text(v, "FACING RIGHT   WA WHEELIE   SD STOPPIE", top + 114 * scale, scale);
     SDL_SetRenderDrawColor(v->renderer, 255, 181, 78, 255);
     SDL_Rect start = {center - 74 * scale, top + 130 * scale, 148 * scale, 20 * scale};
     SDL_RenderFillRect(v->renderer, &start);
@@ -419,7 +420,10 @@ static void draw_stations(const view *v, const veli_sim *sim)
     for (int i = 0; i < sim->stations.count; i++) {
         b2Vec2 pump = sim->stations.points[i];
         float ahead = (pump.x - v->camera.x) * sim->direction;
-        if (ahead >= -VELI_PUMP_RADIUS) {
+        // A pump in the tunnel can be directly below the upper road.
+        if (ahead > VELI_PUMP_RADIUS ||
+            (ahead >= -VELI_PUMP_RADIUS &&
+             fabsf(pump.y - v->camera.y) <= VELI_PUMP_HEIGHT_TOLERANCE)) {
             nearest = fminf(nearest, ahead);
         }
         SDL_FPoint p = to_screen(v, pump);
@@ -465,9 +469,15 @@ static void render(view *v, const veli_sim *sim, const veli_map *map,
     SDL_RenderClear(v->renderer);
 
     SDL_SetRenderDrawColor(v->renderer, 150, 120, 90, 255);
-    draw_line(v, map->roof.point1, map->roof.point2);
-    for (int i = 0; i + 1 < map->count; i++) {
-        draw_line(v, map->ground[i], map->ground[i + 1]);
+    for (int c = 0; c < map->contour_count; c++) {
+        int n;
+        const b2Vec2 *p = veli_map_points(map, c, &n);
+        for (int i = 0; i + 1 < n; i++) {
+            draw_line(v, p[i], p[i + 1]);
+        }
+        if (map->contours[c].closed) {
+            draw_line(v, p[n - 1], p[0]);
+        }
     }
 
     draw_stations(v, sim);
@@ -537,13 +547,11 @@ static int parse_options(int argc, char **argv, options *opt)
 static bool start_run(veli_sim *sim, const veli_params *params,
                       const veli_map *map, b2Vec2 start)
 {
-    if (!veli_sim_init(sim, params, map->ground, map->count, start, 0.0f)) {
+    if (!veli_sim_init_map(sim, params, map, start, 0.0f)) {
         return false;
     }
     // The jump shortcut changes the initial checkpoint, not the finish line.
     veli_game_reset(&sim->game, map->spawn.x, map->turnaround_x);
-    sim->stations = map->stations;
-    veli_sim_add_roof(sim, map->roof);
     return true;
 }
 

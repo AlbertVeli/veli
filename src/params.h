@@ -29,7 +29,7 @@
     X(refuel_time, 3.0f, 0.01, 3600, "seconds to fill an empty tank")                  \
     X(motor_speed, 70.0f, 0, 10000, "rear wheel top angular speed, rad/s")             \
     X(motor_torque, 450.0f, 0, 100000, "rear wheel maximum motor torque, N*m")         \
-    X(brake_torque, 300.0f, 0, 100000, "maximum braking torque per wheel, N*m")        \
+    X(brake_torque, 450.0f, 0, 100000, "maximum braking torque per wheel, N*m")        \
     X(air_torque, 90.0f, 0, 100000, "chassis torque from lean input in the air, N*m")  \
     X(glide_strength, 0.95f, 0, 1, "fraction of gravity cancelled upside down")        \
     X(ground_friction, 0.9f, 0, 100, "terrain friction coefficient")
