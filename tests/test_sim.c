@@ -672,6 +672,24 @@ static void test_game_phases(void)
     CHECK(g.phase == VELI_ESCAPED);
 }
 
+static void test_tunnel_flow(void)
+{
+    veli_game g;
+    veli_game_reset(&g, 0, 100);
+    veli_game_set_evil_start(&g, 60);
+    veli_game_update(&g, 50, 100, 0.1f);
+    CHECK(g.phase == VELI_RETURN_TRIP && g.intro_age < 0);
+    veli_game_update(&g, 100, 100, 1);
+    veli_game_update(&g, 90, 101, 1);
+    CHECK(g.phase == VELI_RETURN_TRIP && g.intro_age == 0);
+    veli_game_update(&g, 101, 99, VELI_RACE_INTRO_SECONDS - 0.5f);
+    CHECK(g.phase == VELI_RETURN_TRIP);
+    veli_game_update(&g, 99, 98, 1);
+    CHECK(g.phase == VELI_ESCAPED && !g.won);
+    veli_game_update(&g, 1, 0, 0.1f);
+    CHECK(g.won);
+}
+
 static void drop_bike(veli_sim *sim)
 {
     b2BodyId bodies[] = {sim->chassis, sim->wheel_front, sim->wheel_rear};
@@ -1022,6 +1040,7 @@ int main(int argc, char **argv)
     test_lives();
     test_out_of_bounds();
     test_game_phases();
+    test_tunnel_flow();
     test_checkpoint();
     test_slope_checkpoint();
     test_respawn_at_finish();

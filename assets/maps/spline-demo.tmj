@@ -1,7 +1,7 @@
 {
  "compressionlevel": -1,
  "height": 48,
- "width": 220,
+ "width": 340,
  "infinite": false,
  "orientation": "orthogonal",
  "renderorder": "right-down",
@@ -11,7 +11,7 @@
  "version": "1.10",
  "type": "map",
  "nextlayerid": 3,
- "nextobjectid": 7,
+ "nextobjectid": 8,
  "properties": [
   {
    "name": "pixels_per_metre",
@@ -50,11 +50,11 @@
       },
       {
        "x": 1088,
-       "y": 944.0
+       "y": 944
       },
       {
        "x": 1408,
-       "y": 880.0
+       "y": 880
       },
       {
        "x": 1728,
@@ -90,7 +90,7 @@
       },
       {
        "x": 4224,
-       "y": 880.0
+       "y": 880
       },
       {
        "x": 4608,
@@ -102,11 +102,11 @@
       },
       {
        "x": 5440,
-       "y": 944.0
+       "y": 944
       },
       {
        "x": 5888,
-       "y": 912.0
+       "y": 912
       },
       {
        "x": 6400,
@@ -121,7 +121,11 @@
        "y": 960
       },
       {
-       "x": 7680,
+       "x": 10240,
+       "y": 960
+      },
+      {
+       "x": 10240,
        "y": 0
       }
      ],
@@ -134,7 +138,7 @@
       {
        "name": "corners",
        "type": "string",
-       "value": "1,9,20"
+       "value": "1,9,20,21"
       }
      ]
     },
@@ -153,8 +157,16 @@
        "y": 0
       },
       {
-       "x": 7680,
+       "x": 7840,
        "y": 0
+      },
+      {
+       "x": 8032,
+       "y": 512
+      },
+      {
+       "x": 10240,
+       "y": 512
       }
      ],
      "properties": [
@@ -202,7 +214,7 @@
      "id": 5,
      "name": "turnaround",
      "type": "turnaround",
-     "x": 5760,
+     "x": 9280,
      "y": 1536,
      "rotation": 0,
      "visible": true,
@@ -218,6 +230,17 @@
      "rotation": 0,
      "visible": true,
      "class": "fuel_station",
+     "point": true
+    },
+    {
+     "id": 7,
+     "name": "EVIL start",
+     "type": "evil_start",
+     "x": 7200,
+     "y": 1536,
+     "rotation": 0,
+     "visible": true,
+     "class": "evil_start",
      "point": true
     }
    ],

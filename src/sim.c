@@ -227,6 +227,9 @@ bool veli_sim_init_map(veli_sim *sim, const veli_params *params,
     }
     // The jump shortcut changes the checkpoint only.
     veli_game_reset(&sim->game, map->spawn.x, map->turnaround_x);
+    if (map->has_evil_start) {
+        veli_game_set_evil_start(&sim->game, map->evil_start_x);
+    }
     sim->stations = map->stations;
     create_bike(sim, spawn, spawn_angle);
     add_helmet(sim);

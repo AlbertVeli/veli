@@ -19,6 +19,7 @@
 //   class floor | ceiling | wall   polyline (open contour)
 //   class rock | hollow            polygon (solid inside | solid outside)
 //   class spawn | jump_spawn | turnaround | fuel_station   point
+//   class evil_start               point, optional tunnel entrance (EVIL starts)
 // Optional object properties: samples (int), corners (string "0,3" or "all"),
 // roof (bool), solid ("left" | "right", walls only). The map property
 // pixels_per_metre (default 32) sets the scale. Y is flipped so the bottom

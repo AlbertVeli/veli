@@ -1,7 +1,7 @@
 {
  "compressionlevel": -1,
  "height": 48,
- "width": 200,
+ "width": 270,
  "infinite": false,
  "orientation": "orthogonal",
  "parallaxoriginx": 0,
@@ -13,7 +13,7 @@
  "version": "1.10",
  "type": "map",
  "nextlayerid": 3,
- "nextobjectid": 13,
+ "nextobjectid": 14,
  "properties": [
   {
    "name": "pixels_per_metre",
@@ -72,7 +72,7 @@
      "name": "right wall",
      "class": "wall",
      "type": "wall",
-     "x": 6080,
+     "x": 8320,
      "y": 1536,
      "width": 0,
      "height": 0,
@@ -137,8 +137,16 @@
        "y": 0
       },
       {
-       "x": 6080,
+       "x": 5600,
        "y": 0
+      },
+      {
+       "x": 5792,
+       "y": 1024
+      },
+      {
+       "x": 8320,
+       "y": 1024
       }
      ],
      "properties": [
@@ -243,7 +251,7 @@
        "y": 384
       },
       {
-       "x": 4640,
+       "x": 6880,
        "y": 384
       }
      ],
@@ -380,7 +388,7 @@
      "name": "EVIL line",
      "class": "turnaround",
      "type": "turnaround",
-     "x": 5440,
+     "x": 8000,
      "y": 1280,
      "width": 0,
      "height": 0,
@@ -408,6 +416,19 @@
      "type": "fuel_station",
      "x": 4800,
      "y": 1264.0,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "point": true
+    },
+    {
+     "id": 13,
+     "name": "EVIL start",
+     "class": "evil_start",
+     "type": "evil_start",
+     "x": 5600,
+     "y": 1280,
      "width": 0,
      "height": 0,
      "rotation": 0,

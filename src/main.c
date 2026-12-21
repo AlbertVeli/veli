@@ -25,6 +25,8 @@ typedef struct options {
     long frames; // 0 means run until quit
 } options;
 
+#define TITLE_MORPH_SECONDS 1.4f
+#define BANNER_SECONDS 3.5f
 static const char *const titles[] = {"VELI", "EVIL", "LIVE"};
 
 typedef struct view {
@@ -171,6 +173,7 @@ static void draw_text(const view *v, const char *text, int x, int y, int scale)
         ['U'] = {17, 17, 17, 17, 17, 17, 14},
         ['V'] = {17, 17, 17, 17, 17, 10, 4},
         ['W'] = {17, 17, 17, 21, 21, 21, 10},
+        ['Y'] = {17, 17, 10, 4, 4, 4, 4},
     };
     for (; *text; text++, x += 6 * scale) {
         if ((unsigned char)*text >= 128) {
@@ -193,11 +196,35 @@ static void draw_centered_text(const view *v, const char *text, int y, int scale
     draw_text(v, text, (v->width - text_width(text, scale)) / 2, y, scale);
 }
 
+// Move each letter from its slot in `previous` to its slot in `word`,
+// passing above or below its partner. Both strings are anagrams.
+static void draw_morph_text(const view *v, const char *previous, const char *word,
+                            int left, int y, int scale, float t)
+{
+    int length = (int)strlen(word);
+    bool used[32] = {false};
+    float progress = t * t * (3 - 2 * t);
+    for (int i = 0; i < length && i < 32; i++) {
+        int from = i;
+        for (int j = 0; j < length; j++) {
+            if (!used[j] && previous[j] == word[i]) {
+                from = j;
+                break;
+            }
+        }
+        used[from] = true;
+        int x = left + lroundf(6 * scale * (from + (i - from) * progress));
+        int offset = lroundf(3 * scale * sinf(3.14159265f * t)) * (i > from ? 1 : -1);
+        char letter[] = {word[i], 0};
+        draw_text(v, letter, x, y + offset, scale);
+    }
+}
+
 static void draw_title_bar(const view *v, const veli_game *game)
 {
     static const SDL_Color colors[] = {
         {113, 215, 255, 255}, {255, 80, 90, 255}, {105, 235, 155, 255}};
-    SDL_Color color = colors[game->phase];
+    SDL_Color color = game->won ? (SDL_Color){255, 215, 90, 255} : colors[game->phase];
     int y = 14;
     int left = 20;
     SDL_Rect bar = {0, 0, v->width, y + 42};
@@ -206,23 +233,49 @@ static void draw_title_bar(const view *v, const veli_game *game)
     SDL_SetRenderDrawColor(v->renderer, 61, 64, 85, 255);
     SDL_RenderDrawLine(v->renderer, 0, bar.h, v->width, bar.h);
     SDL_SetRenderDrawColor(v->renderer, color.r, color.g, color.b, 255);
-    const char *word = titles[game->phase];
-    if (game->phase == VELI_EXPLORE || game->phase_age >= 0.6f) {
+    const char *word = game->won ? "VICTORY" : titles[game->phase];
+    if (game->won || game->phase == VELI_EXPLORE || game->phase_age >= TITLE_MORPH_SECONDS) {
         draw_text(v, word, left, y, 4);
         return;
     }
 
-    // Move each letter from its old slot, passing above or below its partner.
-    const char *previous = titles[game->phase - 1];
-    float t = game->phase_age / 0.6f;
-    float progress = t * t * (3 - 2 * t);
-    for (int i = 0; i < 4; i++) {
-        int from = (int)(strchr(previous, word[i]) - previous);
-        int x = left + lroundf(24 * (from + (i - from) * progress));
-        int offset = lroundf(12 * sinf(3.14159265f * t)) * (i > from ? 1 : -1);
-        char letter[] = {word[i], 0};
-        draw_text(v, letter, x, y + offset, 4);
+    draw_morph_text(v, titles[game->phase - 1], word, left, y, 4,
+                    game->phase_age / TITLE_MORPH_SECONDS);
+}
+
+// Bottom banner: the letters start reversed and swap into place. It stays
+// through the intro and fades just after LIVE begins.
+static void draw_race_banner(const view *v, const veli_game *game)
+{
+    float shown = VELI_RACE_INTRO_SECONDS + 1.0f;
+    if (game->intro_age < 0 || game->intro_age >= shown) {
+        return;
     }
+
+    const char *text = "THE RACE IS ON";
+    const char *reversed = "NO SI ECAR EHT";
+    int scale = v->width < 560 ? 2 : 4;
+    float t = SDL_min(1.0f, game->intro_age / TITLE_MORPH_SECONDS);
+    float fade = SDL_min(1.0f, (shown - game->intro_age) / 0.5f);
+    SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(v->renderer, 255, 80, 90, (Uint8)(255 * fade));
+    draw_morph_text(v, reversed, text, (v->width - text_width(text, scale)) / 2,
+                    v->height - 72 - 7 * scale, scale, t);
+    SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_NONE);
+}
+
+static void draw_race_won(const view *v, const veli_game *game)
+{
+    if (!game->won || game->won_age >= BANNER_SECONDS) {
+        return;
+    }
+
+    int scale = v->width < 560 ? 2 : 4;
+    float fade = SDL_min(1.0f, (BANNER_SECONDS - game->won_age) / 0.5f);
+    SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(v->renderer, 105, 235, 155, (Uint8)(255 * fade));
+    draw_centered_text(v, "THE RACE IS WON", v->height - 72 - 7 * scale, scale);
+    SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_NONE);
 }
 
 static void draw_flip_bonus(const view *v, const veli_sim *sim)
@@ -491,6 +544,8 @@ static void render(view *v, const veli_sim *sim, const veli_map *map,
     draw_chassis(v, sim, lean);
     draw_flip_bonus(v, sim);
     draw_title_bar(v, &sim->game);
+    draw_race_banner(v, &sim->game);
+    draw_race_won(v, &sim->game);
     draw_dashboard(v, sim);
     char score[24];
     snprintf(score, sizeof score, "SCORE %06u", veli_sim_score(sim));

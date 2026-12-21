@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Albert Veli and VELI contributors
 
-// Replays scripted rides over both routes of the test cave with the real
+// Rides out through the tunnel, wakes the race at its end, then returns
+// to the start to win. Replays scripted rides over both routes of the test cave with the real
 // map setup and default physics. Usage: test_route <map.tmj> upper|lower
 
 #include <math.h>
@@ -44,15 +45,18 @@ static veli_input drive(ride *r, veli_sim *sim, const veli_map *map, unsigned lo
     if (!r->turned) {
         if (r->upper) {
             bool brake = step >= 5 * 120 && step < 5.125f * 120;
-            in.throttle = !brake && (x < 65 || (x > 77 && x < 90) || (x > 114 && v < 8));
+            in.throttle = !brake && (x < 65 || (x > 77 && x < 90) || (x > 114 && v < (x > 225 ? 4 : 8)));
             in.brake = brake;
         } else {
             in.throttle = (step % 120) < 15 && x < 120;
             if (x >= 120) {
-                in.throttle = v < 8;
+                in.throttle = v < (x > 225 ? 4 : 8);
             }
         }
-        if (sim->game.phase == VELI_RETURN_TRIP) {
+        if (x > 225 && v > 4) {
+            in.brake = 1;
+        }
+        if (sim->game.intro_age >= 0) {
             in.throttle = 0;
             in.brake = 1;
             if (fabsf(v) < 0.3f) {
@@ -109,7 +113,7 @@ int main(int argc, char **argv)
     int steps_taken = 0;
     bool high_at_100 = false, low_at_100 = false;
     unsigned long limit = (unsigned long)(120 * params.physics_hz);
-    for (unsigned long i = 0; i < limit && sim.game.phase != VELI_ESCAPED; i++) {
+    for (unsigned long i = 0; i < limit && !sim.game.won; i++) {
         b2Vec2 pos = b2Body_GetPosition(sim.chassis);
         veli_input in = drive(&r, &sim, map, i);
         veli_phase before = sim.game.phase;
@@ -138,7 +142,7 @@ int main(int argc, char **argv)
            argv[2], steps_taken / params.physics_hz, sim.game.phase, r.stops, sim.lives,
            sim.health, 100 * sim.fuel);
     // Phase order is VELI -> EVIL -> LIVE; no exact time or fuel is required.
-    CHECK(phases_seen == 3 && sim.game.phase == VELI_ESCAPED);
+    CHECK(phases_seen == 3 && sim.game.phase == VELI_ESCAPED && sim.game.won);
     CHECK(r.stops == 1);
     CHECK(sim.lives == VELI_MAX_LIVES);
     CHECK(sim.fuel > 0);

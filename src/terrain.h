@@ -46,6 +46,8 @@ typedef struct veli_map {
     b2Vec2 spawn;
     b2Vec2 jump_spawn;
     float turnaround_x;
+    bool has_evil_start; // optional tunnel entrance marker
+    float evil_start_x;
     float tank_seconds; // Zero inherits the configured tank duration.
 } veli_map;
 

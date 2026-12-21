@@ -20,7 +20,7 @@ typedef struct converter {
 } converter;
 
 typedef struct kind_flags {
-    bool seen_spawn, seen_jump, seen_turn;
+    bool seen_spawn, seen_jump, seen_turn, seen_evil;
     bool has_floor;
 } kind_flags;
 
@@ -278,7 +278,14 @@ static const char *parse_point_object(veli_map *map, const cJSON *obj, const cha
     if (!in_range(p)) {
         return fail(msg, size, "%s outside +-100 km", kind, 0);
     }
-    if (strcmp(kind, "spawn") == 0 || strcmp(kind, "jump_spawn") == 0 ||
+    if (strcmp(kind, "evil_start") == 0) {
+        if (flags->seen_evil) {
+            return fail(msg, size, "more than one %s point", kind, 0);
+        }
+        flags->seen_evil = true;
+        map->has_evil_start = true;
+        map->evil_start_x = p.x;
+    } else if (strcmp(kind, "spawn") == 0 || strcmp(kind, "jump_spawn") == 0 ||
         strcmp(kind, "turnaround") == 0) {
         bool *seen = kind[0] == 's' ? &flags->seen_spawn
                    : kind[0] == 'j' ? &flags->seen_jump : &flags->seen_turn;
@@ -376,7 +383,8 @@ const char *veli_tiled_parse(veli_map *map, const cJSON *root, char *msg, size_t
                 !strcmp(kind, "rock") || !strcmp(kind, "hollow")) {
                 error = parse_contour(map, obj, kind, &conv, &flags, msg, msg_size);
             } else if (!strcmp(kind, "spawn") || !strcmp(kind, "jump_spawn") ||
-                       !strcmp(kind, "turnaround") || !strcmp(kind, "fuel_station")) {
+                       !strcmp(kind, "turnaround") || !strcmp(kind, "evil_start") ||
+                       !strcmp(kind, "fuel_station")) {
                 error = parse_point_object(map, obj, kind, &conv, &flags, msg, msg_size);
             } else {
                 return fail(msg, msg_size, "unknown object class \"%s\"", kind, 0);
@@ -414,6 +422,11 @@ const char *veli_tiled_parse(veli_map *map, const cJSON *root, char *msg, size_t
     }
     if (map->turnaround_x <= map->spawn.x) {
         return fail(msg, msg_size, "turnaround must be to the right of spawn%s", "", 0);
+    }
+    if (map->has_evil_start &&
+        (!in_course(map->evil_start_x, min_x, max_x) || map->evil_start_x <= map->spawn.x ||
+         map->evil_start_x >= map->turnaround_x)) {
+        return fail(msg, msg_size, "evil_start must lie between spawn and turnaround%s", "", 0);
     }
     if (!veli_map_sample(map)) {
         return fail(msg, msg_size, "map geometry is invalid or too large%s", "", 0);

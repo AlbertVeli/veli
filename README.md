@@ -156,16 +156,21 @@ on the ground, the bike automatically flips upright in place when there is enoug
 
 ### Turnaround and scoring
 
-The current demo changes **VELI** to **EVIL** when you cross the map's
-turnaround and to **LIVE** when you cross the original start on the way
-back. Press Space to turn the bike yourself. R and J both reset the run
+**VELI** changes to **EVIL** when you enter the tunnel at the end of the map
+(the `evil_start` marker). At the far end (the turnaround), THE RACE IS ON
+appears at the bottom and, after a short pause of 4 seconds, EVIL changes to
+**LIVE**. Crossing the original start line in LIVE shows THE RACE IS WON and the title changes to **VICTORY**; R or J starts over at VELI. Maps
+without an `evil_start` marker keep the older flow: EVIL at the turnaround and
+LIVE at the start line. Press Space to turn the bike yourself. R and J both reset the run
 to VELI. Starting with J leaves the return line at the original start.
 
-| Map | Start and return line | J start | Turnaround | Pumps |
-| --- | --- | --- | --- | --- |
-| Jump demo | 0 m | 100 m | 300 m | 138 m, 280 m |
-| Test cave (default) | 6 m | 74 m | 170 m | 81 m, 150 m |
-| Spline demo | 0 m | 60 m | 180 m | 90 m |
+| Map | Start and return line | J start | Tunnel entrance | Turnaround | Pumps |
+| --- | --- | --- | --- | --- | --- |
+| Jump demo | 0 m | 100 m | 325 m | 390 m | 138 m, 280 m |
+| Test cave (default) | 6 m | 74 m | 175 m | 250 m | 81 m, 150 m |
+| Spline demo | 0 m | 60 m | 225 m | 290 m | 90 m |
+
+Each map ends in a narrow tunnel (about 4 m high, 70 to 80 m long) that leads to the turnaround.
 
 The upper-right score counts 10 points per new metre explored in either
 direction and 500 per full airborne frontflip or backflip. Retracing ground
@@ -244,7 +249,7 @@ A longer hill follows, then three rollers from 100 to 124 m.
 **Big jump** — Hold W and tap J to restart at the rollers (100 m). Keep
 accelerating up the 11 m ramp. At full speed with default settings, the bike
 leaves the lip at 178 m and spends about 2.7 seconds airborne before landing
-on the downslope near 232 m. Brake on the straight before the wall at 320 m.
+on the downslope near 232 m. Brake on the straight before the tunnel at 325 m.
 
 ## Game assets
 
@@ -281,7 +286,7 @@ Set each gameplay object's class as follows.
 | `wall` | polyline | Rock on the right of the drawing direction, or the `solid` property (`left`/`right`) |
 | `rock` | polygon | Solid inside. Helmet hits on the underside cost health. |
 | `hollow` | polygon | Solid outside, for chambers. Helmet hits on the ceiling cost health. |
-| `spawn`, `jump_spawn`, `turnaround`, `fuel_station` | point | Start, J start, EVIL line (x only) and pumps |
+| `spawn`, `jump_spawn`, `turnaround`, `evil_start`, `fuel_station` | point | Start, J start, THE RACE IS ON line, optional EVIL line at the tunnel entrance (x only) and pumps |
 
 [assets/maps/test-cave.tmj](assets/maps/test-cave.tmj) is an editable
 example with a 12-second tank. Take the first 11 m gap at speed to reach
