@@ -11,6 +11,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL.h>
 
+#include "bike.h"
 #include "game.h"
 #include "sim.h"
 #include "terrain.h"
@@ -118,7 +119,9 @@ static void draw_chassis(const view *v, const veli_sim *sim, float lean)
                                       (b2Vec2){0.85f * front, hh + 0.25f});
     b2Vec2 grip = b2Body_GetWorldPoint(sim->chassis,
                                        (b2Vec2){0.55f * front, hh + 0.25f});
+    b2Vec2 tail = b2Body_GetWorldPoint(sim->chassis, (b2Vec2){-front, hh});
     draw_line(v, b2Body_GetPosition(sim->wheel_front), stem);
+    draw_line(v, b2Body_GetPosition(sim->wheel_rear), tail);
     draw_line(v, stem, bar);
     draw_line(v, bar, grip);
     draw_rider(v, sim, grip, lean);
@@ -560,6 +563,31 @@ static bool in_build_dir(char *base)
 #endif
 }
 
+// Locates a bundled asset: the source tree during development, otherwise
+// the install location relative to the executable. Free with SDL_free.
+static char *asset_path(const char *name)
+{
+    char *path = NULL;
+    char *base = SDL_GetBasePath();
+    if (!base) {
+        // Some systems cannot query the executable location.
+        SDL_asprintf(&path, "%s/%s", VELI_DEFAULT_ASSETS, name);
+        FILE *file = path ? fopen(path, "rb") : NULL;
+        if (file) {
+            fclose(file);
+            return path;
+        }
+        SDL_free(path);
+        SDL_asprintf(&path, "%s/%s", VELI_SOURCE_ASSETS, name);
+    } else if (in_build_dir(base)) {
+        SDL_asprintf(&path, "%s/%s", VELI_SOURCE_ASSETS, name);
+    } else {
+        SDL_asprintf(&path, "%s%s/%s", base, VELI_INSTALLED_ASSETS, name);
+    }
+    SDL_free(base);
+    return path;
+}
+
 int main(int argc, char **argv)
 {
     SDL_SetMainReady();
@@ -572,6 +600,14 @@ int main(int argc, char **argv)
     veli_params params;
     veli_params_defaults(&params);
     char err[256];
+    // The default bike comes first so --config can still override it.
+    char *bike_path = asset_path("bikes/" VELI_DEFAULT_BIKE ".json");
+    if (!bike_path || !veli_bike_load(&params, bike_path, err, sizeof err)) {
+        fprintf(stderr, "veli: %s\n", bike_path ? err : "out of memory");
+        SDL_free(bike_path);
+        return 1;
+    }
+    SDL_free(bike_path);
     if (opt.config_path &&
         !veli_params_load(&params, opt.config_path, err, sizeof err)) {
         fprintf(stderr, "veli: %s\n", err);
@@ -579,29 +615,12 @@ int main(int argc, char **argv)
     }
 
     veli_map map;
-    char *base = NULL;
-    char *installed = NULL;
-    if (!opt.map_path) {
-        opt.map_path = VELI_SOURCE_MAP;
-        base = SDL_GetBasePath();
-        if (!base) {
-            // Some systems cannot query the executable location.
-            FILE *file = fopen(VELI_DEFAULT_MAP, "rb");
-            if (file) {
-                fclose(file);
-                opt.map_path = VELI_DEFAULT_MAP;
-            }
-        } else if (!in_build_dir(base)) {
-            if (SDL_asprintf(&installed, "%s%s", base, VELI_INSTALLED_MAP) < 0) {
-                SDL_free(base);
-                return 1;
-            }
-            opt.map_path = installed;
-        }
+    char *map_path = opt.map_path ? NULL : asset_path("maps/test-cave.tmj");
+    if (!opt.map_path && !map_path) {
+        return 1;
     }
-    bool loaded = veli_map_load(&map, opt.map_path, err, sizeof err);
-    SDL_free(installed);
-    SDL_free(base);
+    bool loaded = veli_map_load(&map, opt.map_path ? opt.map_path : map_path, err, sizeof err);
+    SDL_free(map_path);
     if (!loaded) {
         fprintf(stderr, "veli: %s\n", err);
         return 1;

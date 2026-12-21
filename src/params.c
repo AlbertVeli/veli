@@ -31,7 +31,20 @@ bool veli_params_valid(const veli_params *p)
     VELI_PARAM_LIST(X)
 #undef X
     return truncf(p->substeps) == p->substeps &&
-           p->suspension_lower <= p->suspension_upper;
+           p->fork_lower <= p->fork_upper && p->shock_lower <= p->shock_upper;
+}
+
+bool veli_params_set_number(veli_params *p, const char *key, float v)
+{
+#define X(name, def, low, high, desc)                                         \
+    if (strcmp(key, #name) == 0 && in_range(v, low, high) &&                  \
+        (strcmp(key, "substeps") != 0 || truncf(v) == v)) {                   \
+        p->name = v;                                                          \
+        return true;                                                          \
+    }
+    VELI_PARAM_LIST(X)
+#undef X
+    return false;
 }
 
 bool veli_params_set(veli_params *p, const char *key, const char *value)
@@ -39,18 +52,10 @@ bool veli_params_set(veli_params *p, const char *key, const char *value)
     char *end;
     errno = 0;
     float v = strtof(value, &end);
-    if (end == value || *end != '\0' || errno != 0 ||
-        (strcmp(key, "substeps") == 0 && truncf(v) != v)) {
+    if (end == value || *end != '\0' || errno != 0) {
         return false;
     }
-#define X(name, def, low, high, desc)                                         \
-    if (strcmp(key, #name) == 0 && in_range(v, low, high)) {                  \
-        p->name = v;                                                          \
-        return true;                                                          \
-    }
-    VELI_PARAM_LIST(X)
-#undef X
-    return false;
+    return veli_params_set_number(p, key, v);
 }
 
 static char *trim(char *s)

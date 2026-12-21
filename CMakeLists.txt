@@ -62,7 +62,7 @@ else()
 endif()
 
 # Simulation core: no SDL, so tests can run headless.
-add_library(veli_core STATIC src/game.c src/params.c src/sim.c src/spline.c src/terrain.c src/tiled.c)
+add_library(veli_core STATIC src/bike.c src/game.c src/params.c src/sim.c src/spline.c src/terrain.c src/tiled.c)
 target_include_directories(veli_core PUBLIC src)
 target_link_libraries(veli_core PUBLIC box2d::box2d PRIVATE ${veli_json})
 if(NOT TARGET PkgConfig::CJSON)
@@ -77,12 +77,12 @@ target_link_libraries(veli PRIVATE veli_core ${veli_sdl})
 
 # Read the source map directly during development and locate installed data
 # relative to the executable so staged installs remain relocatable.
-file(RELATIVE_PATH map_dir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/veli/assets/maps")
+file(RELATIVE_PATH asset_dir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/veli/assets")
 target_compile_definitions(veli PRIVATE
     VELI_BUILD_DIR="$<TARGET_FILE_DIR:veli>/"
-    VELI_SOURCE_MAP="${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj"
-    VELI_DEFAULT_MAP="${CMAKE_INSTALL_FULL_DATADIR}/veli/assets/maps/test-cave.tmj"
-    VELI_INSTALLED_MAP="${map_dir}/test-cave.tmj")
+    VELI_SOURCE_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    VELI_DEFAULT_ASSETS="${CMAKE_INSTALL_FULL_DATADIR}/veli/assets"
+    VELI_INSTALLED_ASSETS="${asset_dir}")
 
 function(veli_target_defaults target)
     set_target_properties(${target} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
@@ -107,6 +107,7 @@ if(BUILD_TESTING)
     target_link_libraries(test_route PRIVATE veli_core)
     veli_target_defaults(test_route)
 
+    add_test(NAME bike COMMAND test_sim --bike "${CMAKE_CURRENT_SOURCE_DIR}/assets/bikes/zedexaki.json")
     add_test(NAME route_upper COMMAND test_route "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj" upper)
     add_test(NAME route_lower COMMAND test_route "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj" lower)
 

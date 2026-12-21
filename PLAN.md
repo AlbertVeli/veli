@@ -407,6 +407,18 @@ Keep only changes that improve route choices or the feel of riding.
 | 8.2 | **Optional** | Repair points in side tunnels. | Compare repair time and detour cost with riding on. Avoid a cycle where damage makes further crashes unavoidable. |
 | 8.3 | **Optional** | Spend points between caves on a tank, suspension, engine, tires, headlight or nitro. | Introduce one upgrade at a time. Measure its effect, verify its cost and reset to stock before testing the next. |
 
+### Optional bikes
+
+Fork, shock, brake and engine settings are already separate physics
+parameters. A bike is a named set of them. Keep the scrambler as the default
+and the reference for every balance test.
+
+| Step | Scope | Work | Separate check |
+| --- | --- | --- | --- |
+| 2.9 | **Optional** | Load bike profiles from files in `assets/bikes/` and select one with a command-line option. Start with the scrambler and one clearly different bike, such as a heavier cruiser or a light trials bike. Vary only fork, shock, brake, engine and tank values. | Start each bike on the flat lane, slope and short jump. Check that the scrambler profile matches the built-in defaults exactly and that an unknown bike name fails with a clear error. |
+| 2.10 | **Optional** | Draw each bike with its own proportions and colours. Scale the fork and shock drawing with the profile travel. | Freeze each bike under load and in flight. Check that compression is visible and the wheels stay aligned. |
+| 2.11 | **Optional** | Verify that both cave routes stay completable on every bike. Keep the rival tuning for the scrambler. | Replay `route_upper` and `route_lower` for each bike and log fuel stops, HP and lives. Treat a bike that cannot finish as a balance bug. |
+
 ### Optional crash replays and effects
 
 Replays depend on ragdoll ejection in 2.8. Keep playback independent of crash recovery. The game must work with replay

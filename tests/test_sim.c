@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "bike.h"
 #include "game.h"
 #include "sim.h"
 #include "terrain.h"
@@ -113,7 +114,7 @@ static void test_invalid_params(void)
     const b2Vec2 *ground = demo_ground(&n);
     CHECK(!veli_sim_init(&sim, &p, ground, n, demo.spawn, 0));
     p.gravity = 10;
-    p.suspension_lower = p.suspension_upper + 1;
+    p.fork_lower = p.fork_upper + 1;
     CHECK(!veli_sim_init(&sim, &p, ground, n, demo.spawn, 0));
 }
 
@@ -122,7 +123,7 @@ static void test_file_errors(void)
     const char *path = "veli-test-invalid.tmp";
     const char *inputs[] = {
         "gravity = 6\nsubsteps = 1.5\n",
-        "gravity = 6\nsuspension_lower = 1\n",
+        "gravity = 6\nshock_lower = 1\n",
         "{bad",
         "{\"version\":1,\"ground\":[[0,0],[10,0]]}",
         NULL // overlong comment
@@ -934,8 +935,55 @@ static void test_coasting(void)
     veli_sim_destroy(&sim);
 }
 
+// The built-in defaults and the default bike file must describe the same bike.
+static void test_default_bike(const char *path)
+{
+    veli_params defaults, bike;
+    veli_params_defaults(&defaults);
+    veli_params_defaults(&bike);
+    // Start from other values so every key in the file must be applied.
+    bike.fork_hertz = bike.shock_hertz = 1;
+    bike.fork_damping = bike.shock_damping = 1;
+    bike.fork_lower = bike.shock_lower = -1;
+    bike.fork_upper = bike.shock_upper = 1;
+    bike.brake_torque_front = bike.brake_torque_rear = 1;
+    bike.motor_speed = bike.motor_torque = bike.tank_seconds = 1;
+    char err[256];
+    CHECK(veli_bike_load(&bike, path, err, sizeof err));
+    CHECK(memcmp(&bike, &defaults, sizeof bike) == 0);
+
+    // Bad files are rejected and leave the parameters unchanged.
+    const char *bad[] = {
+        "{bad",
+        "[]",
+        "{\"engine\": {\"speed\": \"fast\"}}",
+        "{\"engine\": {\"horsepower\": 5}}",
+        "{\"wings\": {}}",
+        "{\"fork\": {\"lower\": 1, \"upper\": 0}}",
+        "{\"brakes\": {\"front\": -1}}",
+    };
+    const char *tmp = "veli-test-bike.tmp";
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        FILE *f = fopen(tmp, "wb");
+        CHECK(f != NULL);
+        if (f) {
+            fputs(bad[i], f);
+            fclose(f);
+        }
+        veli_params p = defaults;
+        CHECK(!veli_bike_load(&p, tmp, err, sizeof err));
+        CHECK(memcmp(&p, &defaults, sizeof p) == 0);
+    }
+    remove(tmp);
+    CHECK(!veli_bike_load(&bike, "no-such-bike.json", err, sizeof err));
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 3 && strcmp(argv[1], "--bike") == 0) {
+        test_default_bike(argv[2]);
+        return failures ? 1 : 0;
+    }
     if (argc == 2 && strcmp(argv[1], "--coasting") == 0) {
         test_coasting();
         return failures ? 1 : 0;

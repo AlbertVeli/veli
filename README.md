@@ -224,6 +224,16 @@ lines (see `VELI_PARAM_LIST` in `src/params.h` for keys, defaults and allowed ra
 Use at most 255 bytes per line and an integer for `substeps`. The lower
 suspension limit cannot exceed the upper limit.
 
+The default bike, Zedexaki, is read at startup from `assets/bikes/zedexaki.json`
+before `--config`, so a config file can still override it. Its `fork`, `shock`,
+`brakes` and `engine` sections map to these parameters:
+`fork_*` (front) and `shock_*` (rear) each take `hertz`, `damping`, `lower`
+(extension) and `upper` (compression) values, `brake_torque_front` and
+`brake_torque_rear` set the brakes, and `motor_speed`, `motor_torque` and
+`tank_seconds` describe the engine. Larger travel and softer springs make
+wheelies and stoppies harder, so retest the jumps and the cave routes after
+changing them.
+
 ### Practice jumps on demo.tmj
 
 For a repeatable jump test, hold W through a reset with R. The first rise

@@ -23,15 +23,20 @@
     X(wheel_friction, 1.0f, 0, 100, "tyre friction coefficient")                       \
     X(wheel_base_half, 0.55f, 0.01, 10, "wheel axle x offset from chassis centre, m")  \
     X(wheel_anchor_y, -0.25f, -10, 10, "suspension anchor y offset from chassis, m")   \
-    X(suspension_hertz, 4.0f, 0, 1000, "suspension spring frequency, Hz")              \
-    X(suspension_damping, 0.8f, 0, 100, "suspension damping ratio")                    \
-    X(suspension_lower, -0.3f, -10, 10, "suspension lower travel limit, m")            \
-    X(suspension_upper, 0.05f, -10, 10, "suspension upper travel limit, m")            \
+    X(fork_hertz, 9.0f, 0, 1000, "front fork spring frequency, Hz")                    \
+    X(fork_damping, 0.5f, 0, 100, "front fork damping ratio")                          \
+    X(fork_lower, -0.3f, -10, 10, "front fork extension limit, m")                     \
+    X(fork_upper, 0.15f, -10, 10, "front fork compression limit, m")                   \
+    X(shock_hertz, 9.0f, 0, 1000, "rear shock spring frequency, Hz")                   \
+    X(shock_damping, 0.5f, 0, 100, "rear shock damping ratio")                         \
+    X(shock_lower, -0.3f, -10, 10, "rear shock extension limit, m")                    \
+    X(shock_upper, 0.15f, -10, 10, "rear shock compression limit, m")                  \
     X(tank_seconds, 29.0f, 0.01, 86400, "seconds of full throttle per tank")           \
     X(refuel_time, 3.0f, 0.01, 3600, "seconds to fill an empty tank")                  \
     X(motor_speed, 70.0f, 0, 10000, "rear wheel top angular speed, rad/s")             \
     X(motor_torque, 450.0f, 0, 100000, "rear wheel maximum motor torque, N*m")         \
-    X(brake_torque, 450.0f, 0, 100000, "maximum braking torque per wheel, N*m")        \
+    X(brake_torque_front, 450.0f, 0, 100000, "maximum front brake torque, N*m")        \
+    X(brake_torque_rear, 450.0f, 0, 100000, "maximum rear brake torque, N*m")          \
     X(air_torque, 90.0f, 0, 100000, "chassis torque from lean input in the air, N*m")  \
     X(severe_impact_speed, 12.0f, 4.01, 1000, "flip cutoff for impacts, m/s")         \
     X(glide_strength, 0.95f, 0, 1, "fraction of gravity cancelled upside down")        \
@@ -48,6 +53,9 @@ bool veli_params_valid(const veli_params *p);
 
 // Sets one parameter by name. Returns false for an unknown key or bad value.
 bool veli_params_set(veli_params *p, const char *key, const char *value);
+
+// Sets one parameter from a number, with the same checks.
+bool veli_params_set_number(veli_params *p, const char *key, float value);
 
 // Loads "key = value" lines; '#' starts a comment. On failure returns false
 // and writes a message to err, leaving p unchanged.

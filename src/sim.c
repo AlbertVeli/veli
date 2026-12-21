@@ -35,7 +35,7 @@ static b2BodyId create_wheel(const veli_sim *sim, b2Vec2 chassis_pos,
 }
 
 static b2JointId create_suspension(const veli_sim *sim, b2BodyId wheel,
-                                   float local_x)
+                                   float local_x, bool front)
 {
     const veli_params *p = &sim->params;
     b2WheelJointDef jd = b2DefaultWheelJointDef();
@@ -45,11 +45,11 @@ static b2JointId create_suspension(const veli_sim *sim, b2BodyId wheel,
     jd.base.localFrameA.p = (b2Vec2){local_x, p->wheel_anchor_y};
     jd.base.localFrameA.q = b2MakeRot(0.5f * pi);
     jd.enableSpring = true;
-    jd.hertz = p->suspension_hertz;
-    jd.dampingRatio = p->suspension_damping;
+    jd.hertz = front ? p->fork_hertz : p->shock_hertz;
+    jd.dampingRatio = front ? p->fork_damping : p->shock_damping;
     jd.enableLimit = true;
-    jd.lowerTranslation = p->suspension_lower;
-    jd.upperTranslation = p->suspension_upper;
+    jd.lowerTranslation = front ? p->fork_lower : p->shock_lower;
+    jd.upperTranslation = front ? p->fork_upper : p->shock_upper;
     jd.enableMotor = false;
     return b2CreateWheelJoint(sim->world, &jd);
 }
@@ -161,9 +161,9 @@ static void create_bike(veli_sim *sim, b2Vec2 spawn, float spawn_angle)
     sim->wheel_rear = create_wheel(sim, spawn, rot, -params->wheel_base_half);
     sim->wheel_front = create_wheel(sim, spawn, rot, params->wheel_base_half);
     sim->joint_rear =
-        create_suspension(sim, sim->wheel_rear, -params->wheel_base_half);
+        create_suspension(sim, sim->wheel_rear, -params->wheel_base_half, false);
     sim->joint_front =
-        create_suspension(sim, sim->wheel_front, params->wheel_base_half);
+        create_suspension(sim, sim->wheel_front, params->wheel_base_half, true);
     save_checkpoint(sim);
 }
 
@@ -598,11 +598,11 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
     if (in->brake > 0.0f) {
         b2WheelJoint_SetTargetMotorSpeed(sim->joint_rear, 0.0f);
         b2WheelJoint_SetMaxMotorTorque(sim->joint_rear,
-                                       p->brake_torque * in->brake);
+                                       p->brake_torque_rear * in->brake);
         b2WheelJoint_EnableMotor(sim->joint_rear, true);
         b2WheelJoint_SetTargetMotorSpeed(sim->joint_front, 0.0f);
         b2WheelJoint_SetMaxMotorTorque(sim->joint_front,
-                                       p->brake_torque * in->brake);
+                                       p->brake_torque_front * in->brake);
         b2WheelJoint_EnableMotor(sim->joint_front, true);
     } else {
         b2WheelJoint_EnableMotor(sim->joint_front, false);
