@@ -529,6 +529,7 @@ static void respawn(veli_sim *sim)
     sim->touching_roof = false;
     sim->last_wall_hit_step = 0;
     sim->inverted_steps = 0;
+    sim->inverted_damaged = false;
 }
 
 static bool stopped_at_pump(const veli_sim *sim, b2Vec2 pos)
@@ -650,7 +651,10 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
                     body_touching(sim->chassis);
     bool wall = hit_wall(sim, roof || inverted);
     bool damage = wall || (roof && !sim->touching_roof) ||
-                  (inverted && !sim->inverted_steps);
+                  (inverted && !sim->inverted_damaged);
+    if (inverted && !sim->inverted_damaged) {
+        sim->inverted_damaged = true;
+    }
     if (damage) {
         sim->health -= VELI_DAMAGE;
         if (sim->health <= 0) {
@@ -665,6 +669,7 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
             body_contact(sim->wheel_front, CONTACT_SUPPORT, b2_nullShapeId) &&
             !body_touching(sim->chassis)) {
             sim->flips_blocked = false;
+            sim->inverted_damaged = false;
             save_checkpoint(sim);
         }
     }
@@ -673,6 +678,7 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
     if (sim->health && sim->inverted_steps >= 2.0f * p->physics_hz &&
         recover_bike(sim)) {
         sim->inverted_steps = 0;
+        sim->inverted_damaged = false;
     }
 }
 

@@ -59,6 +59,7 @@ typedef struct veli_sim {
     b2JointId joint_front;
     int direction; // +1 right, -1 left, independent of chassis rotation
     unsigned int inverted_steps;
+    bool inverted_damaged; // This inverted crash has already cost HP.
     double accumulator;
     unsigned long steps;
 } veli_sim;

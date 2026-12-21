@@ -536,6 +536,50 @@ static void test_inverted_landing(void)
     }
 }
 
+static void test_inverted_bounce(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    b2Vec2 flat[] = {{-50, 0}, {50, 0}};
+    veli_sim sim;
+    CHECK(veli_sim_init(&sim, &p, flat, 2, (b2Vec2){10, 0.45f}, pi));
+    run(&sim, 1.2f, (veli_input){0});
+    CHECK(sim.health == 75 && sim.inverted_steps > 0);
+    // A brief bounce loses contact but is still the same crash.
+    for (int i = 0; i < 3; i++) {
+        b2BodyId body = i == 0 ? sim.chassis : i == 1 ? sim.wheel_front : sim.wheel_rear;
+        b2Body_SetTransform(body, b2Add(b2Body_GetPosition(body), (b2Vec2){0, 0.3f}),
+                            b2Body_GetRotation(body));
+    }
+    veli_input none = {0};
+    for (int i = 0; i < (int)p.physics_hz && !veli_sim_is_airborne(&sim); i++) {
+        veli_sim_step(&sim, &none);
+    }
+    CHECK(veli_sim_is_airborne(&sim));
+    CHECK(sim.inverted_steps == 0);
+    // Recovery still needs two seconds of continuous contact.
+    unsigned long start = sim.steps;
+    while (b2Body_GetRotation(sim.chassis).c < 0.5f && sim.steps - start < 5 * p.physics_hz) {
+        veli_sim_step(&sim, &none);
+    }
+    CHECK(b2Body_GetRotation(sim.chassis).c > 0.95f);
+    CHECK(sim.steps - start >= 2.0f * p.physics_hz - p.physics_hz / 4);
+    CHECK(sim.health == 75);
+    // A genuinely new crash costs HP again.
+    run(&sim, 1.0f, none);
+    b2Vec2 c = b2Body_GetPosition(sim.chassis);
+    for (int i = 0; i < 3; i++) {
+        b2BodyId body = i == 0 ? sim.chassis : i == 1 ? sim.wheel_front : sim.wheel_rear;
+        b2Vec2 d = b2Sub(b2Body_GetPosition(body), c);
+        b2Body_SetAwake(body, true);
+        b2Body_SetTransform(body, (b2Vec2){c.x - d.x, c.y - d.y + 0.2f},
+                            b2MulRot(b2MakeRot(pi), b2Body_GetRotation(body)));
+    }
+    run(&sim, 2.0f, none);
+    CHECK(sim.health == 50);
+    veli_sim_destroy(&sim);
+}
+
 static void test_fuel(void)
 {
     veli_params p;
@@ -925,6 +969,7 @@ int main(int argc, char **argv)
     test_demo_jump(100, 178, 246, 2.0f);
     test_air_control_and_glide();
     test_inverted_landing();
+    test_inverted_bounce();
     test_fuel();
     test_lives();
     test_out_of_bounds();

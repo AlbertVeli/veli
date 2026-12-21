@@ -103,6 +103,13 @@ if(BUILD_TESTING)
     add_test(NAME coasting COMMAND test_sim --coasting)
     add_test(NAME sim COMMAND test_sim "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.tmj")
 
+    add_executable(test_route tests/test_route.c)
+    target_link_libraries(test_route PRIVATE veli_core)
+    veli_target_defaults(test_route)
+
+    add_test(NAME route_upper COMMAND test_route "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj" upper)
+    add_test(NAME route_lower COMMAND test_route "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj" lower)
+
     add_executable(test_spline tests/test_spline.c)
     target_link_libraries(test_spline PRIVATE veli_core)
     veli_target_defaults(test_spline)
