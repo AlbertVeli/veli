@@ -107,6 +107,14 @@ if(BUILD_TESTING)
     target_link_libraries(test_route PRIVATE veli_core)
     veli_target_defaults(test_route)
 
+    add_executable(test_phases tests/test_phases.c)
+    target_link_libraries(test_phases PRIVATE veli_core)
+    veli_target_defaults(test_phases)
+    add_test(NAME phases COMMAND test_phases
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.tmj"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/spline-demo.tmj")
+
     add_test(NAME bike COMMAND test_sim --bike "${CMAKE_CURRENT_SOURCE_DIR}/assets/bikes/zedexaki.json")
     add_test(NAME route_upper COMMAND test_route "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj" upper)
     add_test(NAME route_lower COMMAND test_route "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/test-cave.tmj" lower)

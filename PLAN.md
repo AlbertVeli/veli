@@ -15,12 +15,21 @@ Use the [start screen](docs/images/start-screen.png) as the visual reference.
 The C17 demo uses SDL2, Box2D and cJSON. All maps use Tiled JSON
 (`.tmj`), including the jump and spline demos. The test cave is the default.
 The bike travels both ways, jumps, flips and glides upside down.
-Distance records and flips earn points. Roof hits and inverted landings
+Distance records, flips and an empty-tank finish earn points. Bonuses share
+one award path and one popup (hopping red number with a few short rays). Roof
+hits and inverted landings
 cost health. The bike rights itself after two seconds. Air drag and rolling resistance slow the bike
 when coasting on level ground. Throttle consumes fuel and stopping at a pump refills the tank. Game over shows the score.
+Bike settings (fork, shock, brakes, engine) load from `assets/bikes/zedexaki.json`.
 
-Currently the turnaround line triggers EVIL and crossing the start on
-return triggers LIVE. The race sequence below is a future change.
+Each map ends in a narrow tunnel of about 4 m height. An optional `evil_start`
+point at its entrance starts EVIL. At the far end (the `turnaround` point)
+THE RACE IS ON appears, LIVE follows after 4 seconds, and crossing the start
+again shows THE RACE IS WON and the VICTORY title. A basic Ghost Rider (debug
+graphics, constant speed along a straight line, no shortcut) now races the
+player and can win. Per-cave tuning is still open. Maps without `evil_start` keep the older flow, with EVIL
+at the turnaround and LIVE at the start line. The rest of the race
+sequence below is still to do.
 
 ## How to work through the plan
 
@@ -153,6 +162,11 @@ triggers checkpoint recovery without activating the ragdoll.
 
 ### The race, using debug graphics
 
+**Status.** The tunnels exist in all three maps. `evil_start` is currently a
+point (x only), the banner and LIVE timing are in place, and the rival,
+loss and the shortcut are still open. Steps 4.1 to 4.4 are partly done as
+described in each row.
+
 Draw the final tunnel separately for each cave. Its length, slope and
 shape can vary. In Tiled, place one unrotated rectangle of class
 `evil_start` across the entrance, spanning only that passage. Tiled saves
@@ -171,12 +185,12 @@ events so the race also works in silence.
 
 | Step | Scope | Work | Separate check |
 | --- | --- | --- | --- |
-| 4.1 | **MVP** | Load the optional `evil_start` rectangle. Document it in the Tiled map guide. | Verify bounds at two map scales. Reject duplicates, rotation and nonpositive dimensions. Load an existing unmarked map unchanged. |
-| 4.2 | **MVP** | Show **VELI** until the chassis first enters `evil_start` on the outward trip. Test the full movement segment each step so a fast bike cannot skip the trigger. | Move the marker between two maps and verify EVIL follows it. Pass through a parallel tunnel at the same x without triggering it. Cross at speed, retreat and re-enter. The rival stays asleep and the cue fires once per run. |
-| 4.3 | **MVP** | Touching the rival wakes him and shows **THE RACE IS ON**. | Stop just short, then touch and remain in contact. Expect one awakening. |
-| 4.4 | **MVP** | Show **LIVE** as soon as the announcement ends. Start the return race together. | Check that the player can turn around and that LIVE appears before leaving the tunnel, even with audio disabled. |
+| 4.1 | **MVP** | *Partly done:* an `evil_start` point loads, is validated and is documented. Replace it with the rectangle described above. Document it in the Tiled map guide. | Verify bounds at two map scales. Reject duplicates, rotation and nonpositive dimensions. Load an existing unmarked map unchanged. |
+| 4.2 | **MVP** | *Partly done:* EVIL follows the point marker (unit test `test_tunnel_flow`). Show **VELI** until the chassis first enters `evil_start` on the outward trip. Test the full movement segment each step so a fast bike cannot skip the trigger. | Move the marker between two maps and verify EVIL follows it. Pass through a parallel tunnel at the same x without triggering it. Cross at speed, retreat and re-enter. The rival stays asleep and the cue fires once per run. |
+| 4.3 | **MVP** | *Partly done:* the banner shows at the turnaround. Touching the rival wakes him and shows **THE RACE IS ON**. | Stop just short, then touch and remain in contact. Expect one awakening. |
+| 4.4 | **MVP** | *Partly done:* LIVE follows after a fixed 4 s intro (music is not implemented). Show **LIVE** as soon as the announcement ends. Start the return race together. *Done:* the rival starts at LIVE. | Check that the player can turn around and that LIVE appears before leaving the tunnel, even with audio disabled. |
 | 4.5 | **MVP** | Give the Ghost Rider a shortcut through solid rock on the way back to the entrance. | Place a rock wall and a moving obstacle across the shortcut. Verify that the player must take the passage around the wall while the Ghost Rider passes through both without slowing down, taking damage or using fuel. |
-| 4.6 | **MVP** | Resolve the race at the entrance. Show **ESCAPED** if the player wins. | Force each rider to finish first in separate runs. Check final score, loss, restart and cleared race state. |
+| 4.6 | **MVP** | Resolve the race at the entrance. The player's win already shows THE RACE IS WON and the **VICTORY** title, with a bonus for an empty tank. *Partly done:* the rival finishing first ends the run (RACE LOST) and ties go to the player; `test_rival` covers both crossing orders. Still open: pending-respawn cancellation and the loss scene. | Force each rider to finish first in separate runs. Check final score, loss, restart and cleared race state. |
 
 #### Chase rules
 

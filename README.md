@@ -6,7 +6,7 @@ through a cave, choose a route, manage fuel and make it back to the entrance.
 The playable prototype uses keyboard controls and debug graphics. You can
 ride both ways, perform flips, glide upside down and refuel. The first
 release aims to deliver one handcrafted Tiled cave with a Ghost Rider
-chase and a Debian package. The rival, pixel art and audio are still
+chase and a Debian package. The rival's shortcut, pixel art and audio are still
 planned. Controller support is a post-MVP extra. See the [development phases](PLAN.md#development-phases)
 for the MVP and optional features.
 
@@ -159,7 +159,7 @@ on the ground, the bike automatically flips upright in place when there is enoug
 **VELI** changes to **EVIL** when you enter the tunnel at the end of the map
 (the `evil_start` marker). At the far end (the turnaround), THE RACE IS ON
 appears at the bottom and, after a short pause of 4 seconds, EVIL changes to
-**LIVE**. Crossing the original start line in LIVE shows THE RACE IS WON and the title changes to **VICTORY**; R or J starts over at VELI. Maps
+**LIVE**. At LIVE the Ghost Rider, a blue chopper trailing flames, sets off from the turnaround at 8 m/s (map property `rival_speed`, 1 to 100) and ignores the terrain. If he crosses the start line before you, the race is lost (RACE LOST screen). A tie in one step goes to you. Crossing the original start line first in LIVE shows THE RACE IS WON (with an empty tank it adds 1000 bonus points, like a stunt) and the title changes to **VICTORY**; R or J starts over at VELI. Maps
 without an `evil_start` marker keep the older flow: EVIL at the turnaround and
 LIVE at the start line. Press Space to turn the bike yourself. R and J both reset the run
 to VELI. Starting with J leaves the return line at the original start.

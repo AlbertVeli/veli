@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 Albert Veli and VELI contributors
 
+#include <math.h>
+
 #include "game.h"
 
 void veli_game_reset(veli_game *game, float start_x, float turnaround_x)
@@ -9,8 +11,9 @@ void veli_game_reset(veli_game *game, float start_x, float turnaround_x)
                         .turnaround_x = turnaround_x, .intro_age = -1};
 }
 
-void veli_game_set_evil_start(veli_game *game, float evil_start_x)
+void veli_game_set_evil_start(veli_game *game, float evil_start_x, float rival_cruise)
 {
+    game->rival_cruise = rival_cruise;
     game->has_evil_start = true;
     game->evil_start_x = evil_start_x;
 }
@@ -24,6 +27,15 @@ static void advance(veli_game *game)
 {
     game->phase++;
     game->phase_age = 0;
+    if (game->phase == VELI_ESCAPED) {
+        game->rival_x = game->turnaround_x;
+    }
+}
+
+// Fraction of the step at which x1 -> x2 reaches the line, or 2 if it does not.
+static float crossing(float x1, float x2, float line)
+{
+    return x1 > line && x2 <= line ? (x1 - line) / (x1 - x2) : 2.0f;
 }
 
 static void update_tunnel_flow(veli_game *game, float previous_x, float x, float dt)
@@ -44,8 +56,16 @@ static void update_tunnel_flow(veli_game *game, float previous_x, float x, float
         game->intro_age += dt;
         if (game->won) {
             game->won_age += dt;
-        } else if (previous_x > game->start_x && x <= game->start_x) {
-            game->won = true;
+        } else if (!game->lost) {
+            float rival_before = game->rival_x;
+            game->rival_speed = fminf(game->rival_cruise,
+                                      game->rival_speed + VELI_RIVAL_ACCEL * dt);
+            game->rival_x -= game->rival_speed * dt;
+            float player = crossing(previous_x, x, game->start_x);
+            float rival = crossing(rival_before, game->rival_x, game->start_x);
+            // An exact tie goes to the player.
+            game->won = player <= rival && player <= 1;
+            game->lost = !game->won && rival <= 1;
         }
     }
 }

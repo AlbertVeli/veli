@@ -228,7 +228,8 @@ bool veli_sim_init_map(veli_sim *sim, const veli_params *params,
     // The jump shortcut changes the checkpoint only.
     veli_game_reset(&sim->game, map->spawn.x, map->turnaround_x);
     if (map->has_evil_start) {
-        veli_game_set_evil_start(&sim->game, map->evil_start_x);
+        veli_game_set_evil_start(&sim->game, map->evil_start_x,
+                                 map->rival_speed ? map->rival_speed : VELI_RIVAL_DEFAULT_SPEED);
     }
     sim->stations = map->stations;
     create_bike(sim, spawn, spawn_angle);
@@ -482,10 +483,23 @@ static void apply_air_forces(const veli_sim *sim, bool airborne)
     }
 }
 
+unsigned int veli_bonus_points(veli_bonus kind)
+{
+    return kind == VELI_BONUS_FLIP ? VELI_FLIP_BONUS : VELI_EMPTY_FINISH_BONUS;
+}
+
+static void award_bonus(veli_sim *sim, veli_bonus kind)
+{
+    sim->bonus_points += veli_bonus_points(kind);
+    sim->bonus_count++;
+    sim->last_bonus = kind;
+    sim->last_bonus_step = sim->steps;
+}
+
 unsigned int veli_sim_score(const veli_sim *sim)
 {
     return (unsigned int)((sim->max_x - sim->min_x) * 10) +
-           VELI_FLIP_BONUS * sim->flips;
+           sim->bonus_points;
 }
 
 static void update_score(veli_sim *sim, bool airborne, b2Rot before)
@@ -502,7 +516,7 @@ static void update_score(veli_sim *sim, bool airborne, b2Rot before)
     sim->air_rotation += b2RelativeAngle(before, b2Body_GetRotation(sim->chassis));
     if (fabsf(sim->air_rotation) >= 2 * pi) {
         sim->flips++;
-        sim->last_flip_step = sim->steps;
+        award_bonus(sim, VELI_BONUS_FLIP);
         sim->air_rotation -= copysignf(2 * pi, sim->air_rotation);
     }
 }
@@ -535,6 +549,33 @@ static void respawn(veli_sim *sim)
     sim->inverted_damaged = false;
 }
 
+typedef struct ground_hit {
+    float y;
+    bool found;
+} ground_hit;
+
+// Skip the bike: only static terrain counts, clipping to the closest hit.
+static float ground_callback(b2ShapeId shape, b2Vec2 point, b2Vec2 normal, float fraction,
+                             void *context)
+{
+    (void)normal;
+    if (b2Body_GetType(b2Shape_GetBody(shape)) != b2_staticBody) {
+        return -1;
+    }
+    *(ground_hit *)context = (ground_hit){point.y, true};
+    return fraction;
+}
+
+float veli_pump_ground(const veli_sim *sim, b2Vec2 pump, float x)
+{
+    float offset = fabsf(x - pump.x);
+    ground_hit hit = {0};
+    b2World_CastRay(sim->world, (b2Vec2){x, pump.y + 1.5f + offset},
+                    (b2Vec2){0, -(3.5f + 2 * offset)}, b2DefaultQueryFilter(),
+                    ground_callback, &hit);
+    return hit.found ? hit.y : pump.y;
+}
+
 static bool stopped_at_pump(const veli_sim *sim, b2Vec2 pos)
 {
     if (b2LengthSquared(b2Body_GetLinearVelocity(sim->chassis)) > 0.25f * 0.25f ||
@@ -544,7 +585,8 @@ static bool stopped_at_pump(const veli_sim *sim, b2Vec2 pos)
     for (int i = 0; i < sim->stations.count; i++) {
         b2Vec2 pump = sim->stations.points[i];
         if (fabsf(pos.x - pump.x) <= VELI_PUMP_RADIUS &&
-            fabsf(pos.y - pump.y) <= VELI_PUMP_HEIGHT_TOLERANCE) {
+            fabsf(pos.y - veli_pump_ground(sim, pump, pos.x)) <=
+                VELI_PUMP_HEIGHT_TOLERANCE) {
             return body_touching(sim->wheel_rear) && body_touching(sim->wheel_front);
         }
     }
@@ -655,9 +697,7 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
     bool wall = hit_wall(sim, roof || inverted);
     bool damage = wall || (roof && !sim->touching_roof) ||
                   (inverted && !sim->inverted_damaged);
-    if (inverted && !sim->inverted_damaged) {
-        sim->inverted_damaged = true;
-    }
+    sim->inverted_damaged |= inverted;
     if (damage) {
         sim->health -= VELI_DAMAGE;
         if (sim->health <= 0) {
@@ -666,7 +706,16 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
     }
     update_score(sim, airborne, before);
     if (sim->health) {
+        bool was_won = sim->game.won;
         veli_game_update(&sim->game, previous_x, pos.x, 1.0f / p->physics_hz);
+        if (sim->game.won && !was_won && sim->fuel <= 0) {
+            award_bonus(sim, VELI_BONUS_EMPTY_TANK);
+        }
+        if (sim->game.lost) {
+            sim->lives = 0;
+            sim->health = 0;
+            return;
+        }
         if (!damage && !roof && b2Body_GetRotation(sim->chassis).c >= 0.5f &&
             body_contact(sim->wheel_rear, CONTACT_SUPPORT, b2_nullShapeId) &&
             body_contact(sim->wheel_front, CONTACT_SUPPORT, b2_nullShapeId) &&

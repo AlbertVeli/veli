@@ -19,7 +19,11 @@ typedef struct veli_input {
     float lean;     // -1..1, positive pitches the nose up
 } veli_input;
 
-enum { VELI_MAX_LIVES = 3, VELI_MAX_HEALTH = 100, VELI_DAMAGE = 25, VELI_FLIP_BONUS = 500 };
+typedef enum { VELI_BONUS_FLIP, VELI_BONUS_EMPTY_TANK } veli_bonus;
+
+enum { VELI_MAX_LIVES = 3, VELI_MAX_HEALTH = 100, VELI_DAMAGE = 25, VELI_FLIP_BONUS = 500, VELI_EMPTY_FINISH_BONUS = 1000 };
+
+unsigned int veli_bonus_points(veli_bonus kind);
 
 #define VELI_PUMP_RADIUS 3.5f
 #define VELI_PUMP_HEIGHT_TOLERANCE 1.5f
@@ -45,7 +49,10 @@ typedef struct veli_sim {
     bool flips_blocked; // A crash ends stunt scoring until a safe landing.
     float air_rotation;
     unsigned int flips;
-    unsigned long last_flip_step;
+    // Stunt-style bonuses (flips, empty-tank finish) share one award path.
+    unsigned int bonus_points, bonus_count;
+    unsigned long last_bonus_step;
+    veli_bonus last_bonus;
     bool touching_roof;
     unsigned long last_wall_hit_step;
     b2ShapeId helmet;
@@ -82,6 +89,12 @@ b2Circle veli_helmet(const veli_sim *sim, float lean);
 
 // Swap the wheel roles without changing position or momentum.
 void veli_sim_switch_direction(veli_sim *sim);
+
+// Height of the terrain at x near a pump. The search band widens with the
+// distance from the pump so slopes up to 45 degrees stay inside it, while a
+// road far above or below the pump is not found. Returns the pump's own
+// height when no terrain is found.
+float veli_pump_ground(const veli_sim *sim, b2Vec2 pump, float x);
 
 unsigned int veli_sim_score(const veli_sim *sim);
 

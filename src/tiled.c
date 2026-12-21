@@ -299,6 +299,7 @@ static const char *parse_point_object(veli_map *map, const cJSON *obj, const cha
             map->jump_spawn = p;
         } else {
             map->turnaround_x = p.x;
+            map->turnaround_y = p.y;
         }
     } else {
         if (map->stations.count == 32) {
@@ -345,6 +346,14 @@ const char *veli_tiled_parse(veli_map *map, const cJSON *root, char *msg, size_t
             return "tank_seconds must be between 0.01 and 86400";
         }
         map->tank_seconds = (float)seconds;
+    }
+    const cJSON *rival = property(root, "rival_speed");
+    if (rival) {
+        double speed;
+        if (!number(rival, &speed) || speed < 1 || speed > 100) {
+            return "rival_speed must be between 1 and 100 m/s";
+        }
+        map->rival_speed = (float)speed;
     }
     kind_flags flags = {0};
     const cJSON *layer;

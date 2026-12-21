@@ -45,7 +45,8 @@ typedef struct veli_map {
     b2Vec2 sampled[VELI_MAX_SAMPLED_POINTS];
     b2Vec2 spawn;
     b2Vec2 jump_spawn;
-    float turnaround_x;
+    float turnaround_x, turnaround_y;
+    float rival_speed; // Zero uses the default cruising speed.
     bool has_evil_start; // optional tunnel entrance marker
     float evil_start_x;
     float tank_seconds; // Zero inherits the configured tank duration.

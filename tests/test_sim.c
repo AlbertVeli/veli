@@ -614,6 +614,37 @@ static void test_fuel(void)
     }
 }
 
+// A pump on a slope refuels across its whole radius, but a plateau above it
+// does not count.
+static void test_pump_slope(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    const float slope = 0.466f; // about 25 degrees
+    b2Vec2 hill[] = {{-50, -50 * slope}, {50, 50 * slope}};
+    for (int edge = -1; edge <= 1; edge += 2) {
+        veli_sim sim;
+        float x = edge * (VELI_PUMP_RADIUS - 0.4f);
+        CHECK(veli_sim_init(&sim, &p, hill, 2, (b2Vec2){x, x * slope + 1}, atanf(slope)));
+        sim.stations.count = 1;
+        sim.stations.points[0] = (b2Vec2){0, 0};
+        sim.fuel = 0.2;
+        run(&sim, 2, (veli_input){.brake = 1});
+        CHECK(sim.refueling && sim.fuel > 0.2);
+        veli_sim_destroy(&sim);
+    }
+
+    b2Vec2 step[] = {{-50, 0}, {-10, 0}, {-10, 6}, {50, 6}};
+    veli_sim sim;
+    CHECK(veli_sim_init(&sim, &p, step, 4, (b2Vec2){0, 7}, 0));
+    sim.stations.count = 1;
+    sim.stations.points[0] = (b2Vec2){0, 0};
+    sim.fuel = 0.2;
+    run(&sim, 2, (veli_input){.brake = 1});
+    CHECK(!sim.refueling && sim.fuel <= 0.2);
+    veli_sim_destroy(&sim);
+}
+
 static void test_lives(void)
 {
     veli_params p;
@@ -624,7 +655,7 @@ static void test_lives(void)
         CHECK(sim.lives == VELI_MAX_LIVES);
         sim.lives = lives;
         sim.health = VELI_DAMAGE;
-        sim.flips = 1;
+        sim.bonus_points = VELI_FLIP_BONUS;
         run(&sim, 1.5f, (veli_input){0});
         CHECK(sim.lives == lives - 1);
         CHECK(sim.health == (lives > 1 ? VELI_MAX_HEALTH : 0));
@@ -676,7 +707,7 @@ static void test_tunnel_flow(void)
 {
     veli_game g;
     veli_game_reset(&g, 0, 100);
-    veli_game_set_evil_start(&g, 60);
+    veli_game_set_evil_start(&g, 60, 12);
     veli_game_update(&g, 50, 100, 0.1f);
     CHECK(g.phase == VELI_RETURN_TRIP && g.intro_age < 0);
     veli_game_update(&g, 100, 100, 1);
@@ -688,6 +719,62 @@ static void test_tunnel_flow(void)
     CHECK(g.phase == VELI_ESCAPED && !g.won);
     veli_game_update(&g, 1, 0, 0.1f);
     CHECK(g.won);
+}
+
+static veli_game racing_game(void)
+{
+    veli_game g;
+    veli_game_reset(&g, 0, 100);
+    veli_game_set_evil_start(&g, 60, 10);
+    veli_game_update(&g, 50, 100, 0.1f);
+    veli_game_update(&g, 99, 101, 0.1f);
+    veli_game_update(&g, 101, 101, VELI_RACE_INTRO_SECONDS);
+    return g;
+}
+
+static void test_rival(void)
+{
+    // The rival speeds up from rest and never outruns his cruising speed.
+    veli_game g = racing_game();
+    CHECK(g.phase == VELI_ESCAPED && g.rival_x == 100 && g.rival_speed == 0);
+    veli_game_update(&g, 101, 101, 1);
+    CHECK(fabsf(g.rival_speed - VELI_RIVAL_ACCEL) < 1e-4f && g.rival_x < 100);
+    for (int i = 0; i < 2; i++) {
+        veli_game_update(&g, 101, 101, 1);
+    }
+    CHECK(g.rival_speed == 10 && !g.lost && !g.won);
+
+    // Parked player: the rival reaches the start and the race is lost, once.
+    for (int i = 0; i < 20 && !g.lost; i++) {
+        veli_game_update(&g, 101, 101, 1);
+    }
+    CHECK(g.lost && !g.won && g.rival_x <= 0);
+
+    // Negative: a player who arrives first wins and the rival never takes it.
+    g = racing_game();
+    veli_game_update(&g, 1, -1, 0.1f);
+    CHECK(g.won && !g.lost);
+    for (int i = 0; i < 40; i++) {
+        veli_game_update(&g, -1, -1, 1);
+    }
+    CHECK(g.won && !g.lost);
+
+    // Both cross inside one step: the earlier crossing wins, a tie goes to the player.
+    g = racing_game();
+    g.rival_x = 0.5f;
+    g.rival_speed = 10;
+    veli_game_update(&g, 1, -3, 0.1f);
+    CHECK(g.won && !g.lost);
+    g = racing_game();
+    g.rival_x = 0.5f;
+    g.rival_speed = 10;
+    veli_game_update(&g, 2, -1, 0.1f);
+    CHECK(g.lost && !g.won);
+    g = racing_game();
+    g.rival_x = 0.5f;
+    g.rival_speed = 10;
+    veli_game_update(&g, 0.5f, -0.5f, 0.1f);
+    CHECK(g.won && !g.lost);
 }
 
 static void drop_bike(veli_sim *sim)
@@ -727,6 +814,29 @@ static void test_checkpoint(void)
     run(&sim, 2.5f, (veli_input){.throttle = 1});
     CHECK(sim.game.phase == VELI_ESCAPED);
     veli_sim_destroy(&sim);
+}
+
+static void test_empty_finish(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    b2Vec2 flat[] = {{-50, 0}, {50, 0}};
+    for (int empty = 0; empty < 2; empty++) {
+        veli_sim sim;
+        CHECK(veli_sim_init(&sim, &p, flat, 2, (b2Vec2){10, 1}, 0));
+        veli_game_reset(&sim.game, 5, 30);
+        veli_game_set_evil_start(&sim.game, 20, 12);
+        sim.game.phase = VELI_ESCAPED;
+        sim.fuel = empty ? 0 : 0.5;
+        unsigned before = veli_sim_score(&sim);
+        b2Body_SetLinearVelocity(sim.chassis, (b2Vec2){-8, 0});
+        run(&sim, 2, (veli_input){0});
+        CHECK(sim.game.won);
+        CHECK(sim.bonus_count == (empty ? 1u : 0u));
+        CHECK(!empty || sim.last_bonus == VELI_BONUS_EMPTY_TANK);
+        CHECK((veli_sim_score(&sim) >= before + (empty ? VELI_EMPTY_FINISH_BONUS : 0)));
+        veli_sim_destroy(&sim);
+    }
 }
 
 static void test_slope_checkpoint(void)
@@ -1037,10 +1147,13 @@ int main(int argc, char **argv)
     test_inverted_landing();
     test_inverted_bounce();
     test_fuel();
+    test_pump_slope();
     test_lives();
     test_out_of_bounds();
     test_game_phases();
     test_tunnel_flow();
+    test_rival();
+    test_empty_finish();
     test_checkpoint();
     test_slope_checkpoint();
     test_respawn_at_finish();
