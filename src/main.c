@@ -264,6 +264,21 @@ static void draw_race_banner(const view *v, const veli_game *game)
     SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_NONE);
 }
 
+// A tiny, dim sneer under the title bar right after VELI turns into EVIL.
+static void draw_evil_taunt(const view *v, const veli_game *game)
+{
+    float start = TITLE_MORPH_SECONDS, end = start + 5.0f;
+    if (game->won || game->phase != VELI_RETURN_TRIP || game->phase_age < start ||
+        game->phase_age >= end) {
+        return;
+    }
+    float fade = SDL_min(1.0f, (end - game->phase_age) / 0.5f);
+    SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(v->renderer, 150, 60, 70, (Uint8)(120 * fade));
+    draw_text(v, "EVIL VELI DONT YOU PLAY YOUR GAMES WITH ME", 22, 62, 1);
+    SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_NONE);
+}
+
 static void draw_race_won(const view *v, const veli_game *game)
 {
     if (!game->won || game->won_age >= BANNER_SECONDS) {
@@ -602,6 +617,7 @@ static void render(view *v, const veli_sim *sim, const veli_map *map,
     draw_rival(v, &sim->game, map);
     draw_bonus(v, sim);
     draw_title_bar(v, &sim->game);
+    draw_evil_taunt(v, &sim->game);
     draw_race_banner(v, &sim->game);
     draw_race_won(v, &sim->game);
     draw_dashboard(v, sim);

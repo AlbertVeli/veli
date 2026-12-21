@@ -412,6 +412,88 @@ static void test_ground_lean(int direction, bool stoppie, float run_up)
     veli_sim_destroy(&sim);
 }
 
+// A violent pitch-up while holding the wheelie must be caught, not flip the bike.
+static void test_wheelie_catch(int direction)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_sim sim;
+    b2Vec2 flat[] = {{-300, 0}, {300, 0}};
+    CHECK(veli_sim_init(&sim, &p, flat, 2, (b2Vec2){0, 1}, 0));
+    if (direction < 0) {
+        veli_sim_switch_direction(&sim);
+    }
+    run(&sim, 1, (veli_input){0});
+    run(&sim, 2, (veli_input){.throttle = 1});
+    veli_input stunt = {.throttle = 1, .lean = 1};
+    run(&sim, 1, stunt);
+    b2Body_SetAngularVelocity(sim.chassis, direction * 12.0f);
+    for (int i = 0; i < 180; i++) {
+        run(&sim, 1.0f / 60, stunt);
+        CHECK(b2Body_GetRotation(sim.chassis).c > 0.3f);
+    }
+    CHECK(sim.health == VELI_MAX_HEALTH && sim.lives == VELI_MAX_LIVES);
+    CHECK(sim.flips == 0);
+    veli_sim_destroy(&sim);
+}
+
+// Holding a wheelie at speed over rough ground must never loop the bike.
+static void test_wheelie_bumps(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_sim sim;
+    b2Vec2 bumps[301];
+    for (int i = 0; i <= 300; i++) {
+        bumps[i] = (b2Vec2){-300.0f + 2 * i, i % 2 ? 0.1f : -0.1f};
+    }
+    CHECK(veli_sim_init(&sim, &p, bumps, 301, (b2Vec2){0, 1}, 0));
+    run(&sim, 1, (veli_input){0});
+    run(&sim, 3, (veli_input){.throttle = 1});
+    veli_input stunt = {.throttle = 1, .lean = 1};
+    for (int i = 0; i < 600; i++) {
+        run(&sim, 1.0f / 60, stunt);
+        CHECK(b2Body_GetRotation(sim.chassis).c > 0);
+    }
+    CHECK(sim.flips == 0 && sim.lives == VELI_MAX_LIVES);
+    veli_sim_destroy(&sim);
+}
+
+// Full throttle towards the end of the course stops short of it, upright.
+static void test_edge_brake(int direction, bool wall)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_sim sim;
+    // The wall variant ends in a wall 50 m before the end of the terrain.
+    b2Vec2 flat[] = {{-150, 0}, {150, 0}};
+    b2Vec2 walled[] = {{-150, 0}, {100, 0}, {100, 20}, {150, 20}};
+    CHECK(wall ? veli_sim_init(&sim, &p, walled, 4, (b2Vec2){0, 1}, 0)
+               : veli_sim_init(&sim, &p, flat, 2, (b2Vec2){0, 1}, 0));
+    if (wall) {
+        veli_game_set_evil_start(&sim.game, 10, 12);
+    }
+    if (direction < 0) {
+        veli_sim_switch_direction(&sim);
+    }
+    float fastest = 0;
+    for (int i = 0; i < 40 * 60; i++) {
+        run(&sim, 1.0f / 60, (veli_input){.throttle = 1});
+        fastest = fmaxf(fastest, direction * b2Body_GetLinearVelocity(sim.chassis).x);
+        CHECK(b2Body_GetRotation(sim.chassis).c > 0.5f);
+    }
+    float x = direction * b2Body_GetPosition(sim.chassis).x;
+    CHECK(fastest > 15);
+    float end = wall ? 100 : 150;
+    CHECK(x > end - 30 && x + p.chassis_half_width < end - 1);
+    CHECK(sim.health == VELI_MAX_HEALTH && sim.lives == VELI_MAX_LIVES);
+    // Turning around and riding away is unaffected.
+    veli_sim_switch_direction(&sim);
+    run(&sim, 2, (veli_input){.throttle = 1});
+    CHECK(direction * b2Body_GetLinearVelocity(sim.chassis).x < -3);
+    veli_sim_destroy(&sim);
+}
+
 static void test_switch_direction(void)
 {
     veli_params p;
@@ -1138,7 +1220,10 @@ int main(int argc, char **argv)
         test_ground_lean(direction, false, 0);
         test_ground_lean(direction, false, 1.5f);
         test_ground_lean(direction, true, 2.5f);
+        test_wheelie_catch(direction);
+        test_edge_brake(direction, false);
     }
+    test_edge_brake(1, true);
     test_switch_direction();
     test_demo_jump(0, 34, 72, 0.5f);
     test_demo_jump(0, 178, 246, 2.0f);
@@ -1153,6 +1238,7 @@ int main(int argc, char **argv)
     test_game_phases();
     test_tunnel_flow();
     test_rival();
+    test_wheelie_bumps();
     test_empty_finish();
     test_checkpoint();
     test_slope_checkpoint();

@@ -170,7 +170,7 @@ to VELI. Starting with J leaves the return line at the original start.
 | Test cave (default) | 6 m | 74 m | 175 m | 250 m | 81 m, 150 m |
 | Spline demo | 0 m | 60 m | 225 m | 290 m | 90 m |
 
-Each map ends in a narrow tunnel (about 4 m high, 70 to 80 m long) that leads to the turnaround.
+Each map ends in a narrow tunnel (about 4 m high, 70 to 80 m long) that leads to the turnaround. An arcade assist brakes the bike automatically so it stops short of the tunnel's end wall and of the ends of the course; you can always turn around or brake earlier yourself.
 
 The upper-right score counts 10 points per new metre explored in either
 direction and 500 per full airborne frontflip or backflip. Retracing ground

@@ -29,6 +29,13 @@ unsigned int veli_bonus_points(veli_bonus kind);
 #define VELI_PUMP_HEIGHT_TOLERANCE 1.5f
 // Distance beyond the terrain extents before the bike counts as lost.
 #define VELI_BOUNDS_MARGIN 20.0f
+// Auto brake near the course ends: assumed deceleration (m/s^2), the gap to
+// stop short of the end (m) and the speed excess (m/s) that gives full braking.
+#define VELI_EDGE_DECEL 3.0f
+#define VELI_EDGE_STOP_GAP 2.0f
+#define VELI_EDGE_SOFT_BAND 2.0f
+#define VELI_EDGE_MAX_BRAKE 0.8f
+#define VELI_EDGE_SENSE_RANGE 60.0f // how far ahead walls are detected (m)
 
 typedef struct veli_checkpoint {
     b2Transform chassis;

@@ -593,6 +593,27 @@ static bool stopped_at_pump(const veli_sim *sim, b2Vec2 pos)
     return false;
 }
 
+// The rider catches a wheelie or stoppie that goes too far, so holding lean
+// can't flip the bike over. Only active with one wheel in the air.
+static void apply_balance_catch(const veli_sim *sim)
+{
+    const float start = 1.0f; // radians, about 57 degrees
+    float angle = b2Rot_GetAngle(b2Body_GetRotation(sim->chassis));
+    if (fabsf(angle) <= start) {
+        return;
+    }
+    bool nose_up = angle * sim->direction > 0;
+    b2BodyId down = nose_up ? sim->wheel_rear : sim->wheel_front;
+    b2BodyId up = nose_up ? sim->wheel_front : sim->wheel_rear;
+    if (!body_contact(down, CONTACT_SUPPORT, b2_nullShapeId) || body_touching(up)) {
+        return;
+    }
+    float over = fabsf(angle) - start;
+    float torque = 6500.0f * over + 800.0f * b2Body_GetAngularVelocity(sim->chassis) * copysignf(1, angle);
+    torque = b2ClampFloat(torque, 0, 3000.0f);
+    b2Body_ApplyTorque(sim->chassis, -copysignf(torque, angle), true);
+}
+
 static void apply_ground_lean(veli_sim *sim, const veli_input *in, float throttle)
 {
     bool braking = in->brake > 0;
@@ -624,9 +645,52 @@ static void apply_ground_lean(veli_sim *sim, const veli_input *in, float throttl
     b2Body_ApplyTorque(sim->chassis, strength * b2ClampFloat(torque, -limit, limit), true);
 }
 
-void veli_sim_step(veli_sim *sim, const veli_input *in)
+// Skip the bike and any slope the bike can ride up, clipping to the closest wall.
+static float wall_callback(b2ShapeId shape, b2Vec2 point, b2Vec2 normal, float fraction,
+                           void *context)
+{
+    (void)point;
+    if (b2Body_GetType(b2Shape_GetBody(shape)) != b2_staticBody || fabsf(normal.x) < 0.9f) {
+        return -1;
+    }
+    *(float *)context = fraction;
+    return fraction;
+}
+
+// Arcade assist: brake in time to stop short of the end of the course or of
+// the wall closing an end tunnel, so riding flat out into one isn't the only choice.
+static void apply_edge_brake(const veli_sim *sim, veli_input *in)
+{
+    b2Vec2 pos = b2Body_GetPosition(sim->chassis);
+    float x = pos.x;
+    float vx = b2Body_GetLinearVelocity(sim->chassis).x;
+    float edge = vx > 0 ? sim->bounds_max_x - VELI_BOUNDS_MARGIN
+                        : sim->bounds_min_x + VELI_BOUNDS_MARGIN;
+    float distance = fabsf(edge - x);
+    float sign = vx > 0 ? 1.0f : -1.0f;
+    // Only the dead end of an end tunnel is sensed; walls elsewhere are part of
+    // the terrain the player may use on purpose.
+    if (sim->game.has_evil_start && x >= sim->game.evil_start_x && sign > 0) {
+        float fraction = 1.0f;
+        b2World_CastRay(sim->world, pos, (b2Vec2){VELI_EDGE_SENSE_RANGE, 0},
+                        b2DefaultQueryFilter(), wall_callback, &fraction);
+        distance = fminf(distance, fraction * VELI_EDGE_SENSE_RANGE);
+    }
+    float room = distance - sim->params.chassis_half_width - VELI_EDGE_STOP_GAP;
+    float limit = sqrtf(2.0f * VELI_EDGE_DECEL * fmaxf(room, 0.0f));
+    float excess = fabsf(vx) - limit;
+    if (excess > 0 && (edge - x) * vx > 0) {
+        // Ease in and cap the brake so it doesn't tip the bike into a stoppie.
+        in->brake = fmaxf(in->brake, fminf(VELI_EDGE_MAX_BRAKE, 0.3f + excess / VELI_EDGE_SOFT_BAND));
+        in->throttle = 0;
+    }
+}
+
+void veli_sim_step(veli_sim *sim, const veli_input *input)
 {
     const veli_params *p = &sim->params;
+    veli_input driven = *input;
+    const veli_input *in = &driven;
 
     if (!sim->health) {
         return;
@@ -638,6 +702,7 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
         }
     }
 
+    apply_edge_brake(sim, &driven);
     float throttle = sim->fuel > 0 ? in->throttle : 0;
     // Positive motor speed is counter-clockwise, so driving right is negative.
     if (in->brake > 0.0f) {
@@ -669,6 +734,7 @@ void veli_sim_step(veli_sim *sim, const veli_input *in)
                            sim->direction * p->air_torque * in->lean, true);
     } else {
         apply_ground_lean(sim, in, throttle);
+        apply_balance_catch(sim);
     }
 
     apply_air_forces(sim, airborne);
