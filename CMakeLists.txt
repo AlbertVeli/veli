@@ -1,0 +1,98 @@
+cmake_minimum_required(VERSION 3.22)
+project(veli VERSION 0.1.0 LANGUAGES C)
+
+include(GNUInstallDirs)
+include(CTest)
+option(USE_SYSTEM_BOX2D "Use installed Box2D 3.x instead of the submodule" OFF)
+
+option(VELI_WERROR "Treat VELI compiler warnings as errors" ON)
+option(VELI_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+if(VELI_SANITIZERS)
+    if(MSVC OR NOT CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+        message(FATAL_ERROR "VELI_SANITIZERS requires GCC or Clang")
+    endif()
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
+find_package(PkgConfig QUIET)
+if(USE_SYSTEM_BOX2D)
+    find_package(box2d 3...<4 CONFIG QUIET)
+    if(NOT TARGET box2d::box2d AND PkgConfig_FOUND)
+        pkg_check_modules(BOX2D QUIET IMPORTED_TARGET "box2d>=3" "box2d<4")
+        if(BOX2D_FOUND)
+            add_library(box2d::box2d ALIAS PkgConfig::BOX2D)
+        endif()
+    endif()
+    if(NOT TARGET box2d::box2d)
+        message(FATAL_ERROR "USE_SYSTEM_BOX2D requires installed Box2D 3.x development files. Install them or use -DUSE_SYSTEM_BOX2D=OFF.")
+    endif()
+else()
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/box2d/CMakeLists.txt")
+        message(FATAL_ERROR "Missing Box2D. Run git submodule update --init --recursive")
+    endif()
+    set(BUILD_SHARED_LIBS OFF)
+    set(BOX2D_PROFILE OFF)
+    set(BOX2D_VALIDATE ON)
+    add_subdirectory(external/box2d EXCLUDE_FROM_ALL)
+endif()
+
+# These libraries become required as their game features are implemented.
+if(PkgConfig_FOUND)
+    foreach(module IN ITEMS SDL2_image SDL2_mixer SDL2_ttf libsidplayfp)
+        pkg_check_modules(${module} QUIET ${module})
+        if(NOT ${module}_FOUND)
+            message(STATUS "Missing optional dependency: ${module}")
+        endif()
+    endforeach()
+endif()
+
+if(NOT PkgConfig_FOUND)
+    message(FATAL_ERROR "pkg-config is required to locate SDL2 and cJSON")
+endif()
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+pkg_check_modules(CJSON REQUIRED IMPORTED_TARGET libcjson>=1.7.13)
+
+# Simulation core: no SDL, so tests can run headless.
+add_library(veli_core STATIC src/game.c src/params.c src/sim.c src/terrain.c)
+target_include_directories(veli_core PUBLIC src)
+target_link_libraries(veli_core PUBLIC box2d::box2d PRIVATE PkgConfig::CJSON)
+if(NOT MSVC)
+    target_link_libraries(veli_core PUBLIC m)
+endif()
+
+add_executable(veli src/main.c)
+target_link_libraries(veli PRIVATE veli_core PkgConfig::SDL2)
+
+# Read the source map directly during development and locate installed data
+# relative to the executable so staged installs remain relocatable.
+file(RELATIVE_PATH map_dir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/veli/assets/maps")
+target_compile_definitions(veli PRIVATE
+    VELI_BUILD_DIR="$<TARGET_FILE_DIR:veli>/"
+    VELI_SOURCE_MAP="${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.json"
+    VELI_INSTALLED_MAP="${map_dir}/demo.json")
+
+function(veli_target_defaults target)
+    set_target_properties(${target} PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 $<$<BOOL:${VELI_WERROR}>:/WX>)
+    else()
+        target_compile_options(${target} PRIVATE -W -Wall $<$<BOOL:${VELI_WERROR}>:-Werror>)
+    endif()
+endfunction()
+veli_target_defaults(veli_core)
+veli_target_defaults(veli)
+
+if(BUILD_TESTING)
+    add_executable(test_sim tests/test_sim.c)
+    target_link_libraries(test_sim PRIVATE veli_core)
+    veli_target_defaults(test_sim)
+    add_test(NAME sim COMMAND test_sim "${CMAKE_CURRENT_SOURCE_DIR}/assets/maps/demo.json")
+
+    # The dummy video driver lets the full game loop run without a display.
+    add_test(NAME smoke COMMAND veli --frames 120)
+    set_tests_properties(smoke PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy")
+endif()
+install(TARGETS veli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(DIRECTORY assets DESTINATION ${CMAKE_INSTALL_DATADIR}/veli PATTERN ".gitkeep" EXCLUDE)
