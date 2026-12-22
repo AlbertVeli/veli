@@ -1,7 +1,7 @@
 {
   "name": "Zedexaki",
-  "fork": {"hertz": 9, "damping": 0.5, "lower": -0.3, "upper": 0.15},
-  "shock": {"hertz": 9, "damping": 0.5, "lower": -0.3, "upper": 0.15},
+  "fork": {"hertz": 5.5, "damping": 0.7, "lower": -0.4, "upper": 0.2},
+  "shock": {"hertz": 5.5, "damping": 0.7, "lower": -0.4, "upper": 0.2},
   "brakes": {"front": 450, "rear": 450},
   "balance": {"angle": 1, "stiffness": 5200, "damping": 680, "max_torque": 2700},
   "engine": {"speed": 70, "torque": 450, "tank_seconds": 29}

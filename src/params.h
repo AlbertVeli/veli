@@ -23,14 +23,14 @@
     X(wheel_friction, 1.0f, 0, 100, "tyre friction coefficient")                       \
     X(wheel_base_half, 0.55f, 0.01, 10, "wheel axle x offset from chassis centre, m")  \
     X(wheel_anchor_y, -0.25f, -10, 10, "suspension anchor y offset from chassis, m")   \
-    X(fork_hertz, 9.0f, 0, 1000, "front fork spring frequency, Hz")                    \
-    X(fork_damping, 0.5f, 0, 100, "front fork damping ratio")                          \
-    X(fork_lower, -0.3f, -10, 10, "front fork extension limit, m")                     \
-    X(fork_upper, 0.15f, -10, 10, "front fork compression limit, m")                   \
-    X(shock_hertz, 9.0f, 0, 1000, "rear shock spring frequency, Hz")                   \
-    X(shock_damping, 0.5f, 0, 100, "rear shock damping ratio")                         \
-    X(shock_lower, -0.3f, -10, 10, "rear shock extension limit, m")                    \
-    X(shock_upper, 0.15f, -10, 10, "rear shock compression limit, m")                  \
+    X(fork_hertz, 5.5f, 0, 1000, "front fork spring frequency, Hz")                    \
+    X(fork_damping, 0.7f, 0, 100, "front fork damping ratio")                          \
+    X(fork_lower, -0.4f, -10, 10, "front fork extension limit, m")                     \
+    X(fork_upper, 0.2f, -10, 10, "front fork compression limit, m")                    \
+    X(shock_hertz, 5.5f, 0, 1000, "rear shock spring frequency, Hz")                   \
+    X(shock_damping, 0.7f, 0, 100, "rear shock damping ratio")                         \
+    X(shock_lower, -0.4f, -10, 10, "rear shock extension limit, m")                    \
+    X(shock_upper, 0.2f, -10, 10, "rear shock compression limit, m")                   \
     X(tank_seconds, 29.0f, 0.01, 86400, "seconds of full throttle per tank")           \
     X(refuel_time, 3.0f, 0.01, 3600, "seconds to fill an empty tank")                  \
     X(motor_speed, 70.0f, 0, 10000, "rear wheel top angular speed, rad/s")             \

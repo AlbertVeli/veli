@@ -320,6 +320,52 @@ static void test_glide_factor(void)
     }
 }
 
+// Positive travel means the axle moved up relative to the chassis.
+static float compression(const veli_sim *sim, b2BodyId wheel)
+{
+    b2Vec2 local = b2Body_GetLocalPoint(sim->chassis, b2Body_GetPosition(wheel));
+    return local.y - sim->params.wheel_anchor_y;
+}
+
+static float peak_compression(veli_sim *sim, b2BodyId wheel, veli_input input)
+{
+    float peak = 0;
+    for (int i = 0; i < 2 * sim->params.physics_hz; i++) {
+        veli_sim_step(sim, &input);
+        peak = fmaxf(peak, compression(sim, wheel));
+    }
+    return peak;
+}
+
+static void test_suspension(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_params previous = p;
+    previous.fork_hertz = previous.shock_hertz = 9;
+    previous.fork_damping = previous.shock_damping = 0.5f;
+    previous.fork_lower = previous.shock_lower = -0.3f;
+    previous.fork_upper = previous.shock_upper = 0.15f;
+
+    float landing[2], squat[2], dive[2];
+    b2Vec2 flat[] = {{-100, 0}, {200, 0}};
+    for (int i = 0; i < 2; i++) {
+        veli_sim sim;
+        CHECK(veli_sim_init(&sim, i ? &p : &previous, flat, 2, (b2Vec2){0, 2.6f}, 0));
+        landing[i] = peak_compression(&sim, sim.wheel_front, (veli_input){0});
+        float rest = compression(&sim, sim.wheel_front);
+        CHECK(fabsf(b2Body_GetLinearVelocity(sim.chassis).y) < 0.01f);
+        CHECK(fabsf(rest - compression(&sim, sim.wheel_rear)) < 0.005f);
+        CHECK(rest > 0 && rest < sim.params.fork_upper * 0.5f);
+        squat[i] = peak_compression(&sim, sim.wheel_rear, (veli_input){.throttle = 1}) - rest;
+        dive[i] = peak_compression(&sim, sim.wheel_front, (veli_input){.brake = 1}) - rest;
+        veli_sim_destroy(&sim);
+    }
+    CHECK(landing[1] > landing[0] + 0.03f);
+    CHECK(squat[1] > squat[0] + 0.01f);
+    CHECK(dive[1] > dive[0] + 0.02f);
+}
+
 static void test_settles_on_ground(void)
 {
     veli_params p;
@@ -1288,6 +1334,7 @@ int main(int argc, char **argv)
     test_map_collisions();
     test_speculative_contacts();
     test_glide_factor();
+    test_suspension();
     test_settles_on_ground();
     test_throttle_and_brake();
     test_stopping_distance();

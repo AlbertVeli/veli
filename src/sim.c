@@ -732,8 +732,24 @@ static void apply_edge_brake(const veli_sim *sim, veli_input *in)
     b2Vec2 pos = b2Body_GetPosition(sim->chassis);
     float x = pos.x;
     float vx = b2Body_GetLinearVelocity(sim->chassis).x;
-    float edge = vx > 0 ? sim->bounds_max_x - VELI_BOUNDS_MARGIN
-                        : sim->bounds_min_x + VELI_BOUNDS_MARGIN;
+    const veli_game *game = &sim->game;
+    float left_edge = sim->bounds_min_x + VELI_BOUNDS_MARGIN;
+    // Keep the race under player control through the finish. After the
+    // crossing, brake even if the player is still holding the throttle.
+    if (game->won && x <= game->start_x && sim->direction < 0) {
+        in->throttle = 0;
+        // Load the fork gradually to keep the rear wheel down.
+        float elapsed = game->won_age + 1.0f / sim->params.physics_hz;
+        float assist = 0.85f * fminf(elapsed / 0.6f, 1.0f);
+        in->brake = fmaxf(in->brake, assist);
+        return;
+    }
+    // Short custom courses still need the regular edge assist.
+    if (vx < 0 && game->has_evil_start && game->phase == VELI_ESCAPED &&
+        !game->won && x > game->start_x && game->start_x - left_edge >= 50.0f) {
+        return;
+    }
+    float edge = vx > 0 ? sim->bounds_max_x - VELI_BOUNDS_MARGIN : left_edge;
     float distance = fabsf(edge - x);
     float sign = vx > 0 ? 1.0f : -1.0f;
     // Only the dead end of an end tunnel is sensed; walls elsewhere are part of
@@ -748,7 +764,6 @@ static void apply_edge_brake(const veli_sim *sim, veli_input *in)
     }
     float room = distance - sim->params.chassis_half_width - VELI_EDGE_STOP_GAP;
     // A mapped line can lie inside the usual stopping gap. Allow a slow crossing.
-    const veli_game *game = &sim->game;
     if (vx > 0 && x < game->turnaround_x && game->turnaround_x <= x + distance &&
         game->intro_age < 0 &&
         (game->phase == VELI_EXPLORE || game->has_evil_start)) {

@@ -174,7 +174,7 @@ starts on the tunnel floor 2.5 m to your right. Touching him during the
 race costs 25 HP once. You must stay clear of him for at least 100 ms
 before another collision can cost health.
 The Ghost Rider, a blue chopper
-trailing flames, accelerates to 8 m/s (map property `rival_speed`, 1 to 100) and ignores the terrain. If he crosses the start line before you, the race is lost (RACE LOST screen). A tie in one step goes to you. Crossing the original start line first in LIVE shows THE RACE IS WON (with an empty tank it adds 1000 bonus points, like a stunt) and the title changes to **VICTORY**; R or J starts over at VELI. Maps
+trailing flames, accelerates to 8.2 m/s (map property `rival_speed`, 1 to 100) and ignores the terrain. If he crosses the start line before you, the race is lost (RACE LOST screen). A tie in one step goes to you. Crossing the original start line first in LIVE shows THE RACE IS WON (with an empty tank it adds 1000 bonus points, like a stunt) and the title changes to **VICTORY**; R or J starts over at VELI. Maps
 without an `evil_start` marker keep the older flow: EVIL at the turnaround and
 LIVE at the start line. Press Space to turn the bike yourself. R and J both reset the run
 to VELI. Starting with J leaves the return line at the original start.
@@ -185,7 +185,11 @@ to VELI. Starting with J leaves the return line at the original start.
 | Test cave (default) | 6 m | 74 m | 175 m | 250 m | 81 m, 150 m |
 | Spline demo | 0 m | 60 m | 225 m | 290 m | 90 m |
 
-Each map ends in a narrow tunnel (about 4 m high, 70 to 80 m long) that leads to the turnaround. An arcade assist brakes the bike automatically so it stops short of the tunnel's end wall and of the ends of the course; you can always turn around or brake earlier yourself.
+Each map ends in a narrow tunnel (about 4 m high, 70 to 80 m long) that leads to the turnaround. The bike brakes automatically near the tunnel wall.
+The green flag at the entrance switches to a checkered flag at **LIVE**. You
+can hold full throttle through the flag. Automatic braking begins on the
+next physics step and ramps up to 85% over 0.6 seconds. All three courses leave 50 m beyond the finish for
+stopping. Custom maps with less space retain the earlier braking assist.
 
 The upper-right score counts 10 points per new metre explored in either
 direction and 500 per full airborne frontflip or backflip. Retracing ground
@@ -255,6 +259,23 @@ and stoppie catch with `angle` (radians), `stiffness`, `damping` and `max_torque
 (the corresponding config keys start with `catch_`). Larger travel and softer springs make
 wheelies and stoppies harder, so retest the jumps and the cave routes after
 changing them.
+
+The Zedexaki uses 5.5 Hz springs with a damping ratio of 0.7 and 60 cm of
+total travel (40 cm extension, 20 cm compression). Watch the blue fork
+under braking and the orange rear spring during acceleration. To compare
+with the previous suspension, save these settings and pass the file to
+`--config`.
+
+```ini
+fork_hertz = 9
+shock_hertz = 9
+fork_damping = 0.5
+shock_damping = 0.5
+fork_lower = -0.3
+shock_lower = -0.3
+fork_upper = 0.15
+shock_upper = 0.15
+```
 
 ### Practice jumps on demo.tmj
 

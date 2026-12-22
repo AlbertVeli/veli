@@ -11,7 +11,7 @@ typedef enum { VELI_EXPLORE, VELI_RETURN_TRIP, VELI_ESCAPED } veli_phase;
 
 enum { VELI_RACE_INTRO_SECONDS = 3 }; // One second per countdown digit
 #define VELI_RIVAL_START_GAP 2.5f // metres to the right of the player
-#define VELI_RIVAL_DEFAULT_SPEED 8.0f // m/s
+#define VELI_RIVAL_DEFAULT_SPEED 8.2f // m/s
 #define VELI_RIVAL_ACCEL 6.0f          // m/s^2, from rest to cruising speed
 
 typedef struct veli_game {

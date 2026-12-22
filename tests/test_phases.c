@@ -163,6 +163,42 @@ static void run_case(const veli_params *params, const veli_map *source, b2Vec2 s
     free(map);
 }
 
+// Approach at top speed with the throttle held, including during the stop.
+static void test_finish_braking(const veli_params *params, const veli_map *map)
+{
+    veli_sim sim;
+    CHECK(veli_sim_init_map(&sim, params, map, map->spawn, 0));
+    sim.game.phase = VELI_ESCAPED;
+    sim.game.intro_age = VELI_RACE_INTRO_SECONDS;
+    veli_sim_switch_direction(&sim);
+    place(&sim, map->spawn.x + 12, 24);
+    b2Body_SetAngularVelocity(sim.wheel_front, 24 / params->wheel_radius);
+    b2Body_SetAngularVelocity(sim.wheel_rear, 24 / params->wheel_radius);
+    veli_input full = {.throttle = 1};
+    for (int i = 0; i < params->physics_hz && !sim.game.won; i++) {
+        veli_sim_step(&sim, &full);
+        CHECK(!b2WheelJoint_IsMotorEnabled(sim.joint_front));
+    }
+    CHECK(sim.game.won);
+    CHECK(b2Body_GetLinearVelocity(sim.chassis).x < -22);
+    double fuel = sim.fuel;
+    veli_sim_step(&sim, &full);
+    CHECK(b2WheelJoint_IsMotorEnabled(sim.joint_front));
+    float max_lift = 0;
+    for (int i = 0; i < 6 * params->physics_hz; i++) {
+        veli_sim_step(&sim, &full);
+        float lift = b2Body_GetPosition(sim.wheel_rear).y - b2Body_GetPosition(sim.wheel_front).y;
+        max_lift = fmaxf(max_lift, lift);
+    }
+    CHECK(max_lift < 0.1f);
+    float clearance = b2Body_GetPosition(sim.chassis).x - (sim.bounds_min_x + VELI_BOUNDS_MARGIN);
+    printf("%s: stopped %.2f m from the wall, rear lift %.3f m\n", label, clearance, max_lift);
+    CHECK(clearance > 2 && clearance < 20);
+    CHECK(fabsf(b2Body_GetLinearVelocity(sim.chassis).x) < 0.1f);
+    CHECK(sim.fuel == fuel && sim.health == VELI_MAX_HEALTH && sim.lives == VELI_MAX_LIVES);
+    veli_sim_destroy(&sim);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -179,6 +215,8 @@ int main(int argc, char **argv)
             return 1;
         }
         CHECK(map->has_evil_start && map->evil_start_x < map->turnaround_x);
+        label = argv[i];
+        test_finish_braking(&params, map);
         for (int jump = 0; jump < 2; jump++) {
             for (int tunnel = 0; tunnel < 2; tunnel++) {
                 static char name[300];

@@ -103,6 +103,55 @@ static void draw_rider(const view *v, const veli_sim *sim, b2Vec2 grip, float le
                                               y + 0.22f}));
 }
 
+// Follow the axles vertically so suspension movement shows up as chassis
+// movement. Remove the nominal axle offset even when the bike is rotating.
+static b2Vec2 bike_camera(const veli_sim *sim)
+{
+    b2Vec2 camera = b2Body_GetPosition(sim->chassis);
+    b2Vec2 front = b2Body_GetPosition(sim->wheel_front);
+    b2Vec2 rear = b2Body_GetPosition(sim->wheel_rear);
+    float up = b2Body_GetRotation(sim->chassis).c;
+    camera.y = (front.y + rear.y) * 0.5f - sim->params.wheel_anchor_y * up;
+    return camera;
+}
+
+static void draw_suspension(const view *v, const veli_sim *sim, b2Vec2 stem)
+{
+    b2Vec2 axle = b2Body_GetPosition(sim->wheel_front);
+    b2Vec2 axis = b2Normalize(b2Sub(axle, stem));
+    b2Vec2 side = b2MulSV(1.0f / PIXELS_PER_METER, b2LeftPerp(axis));
+    // The chrome slider disappears into a fixed-length blue sleeve.
+    float length = fminf(0.23f, b2Distance(axle, stem));
+    b2Vec2 end = b2MulAdd(stem, length, axis);
+    SDL_SetRenderDrawColor(v->renderer, 225, 238, 255, 255);
+    draw_line(v, end, axle);
+    SDL_SetRenderDrawColor(v->renderer, 78, 177, 235, 255);
+    draw_line(v, stem, end);
+    draw_line(v, b2Add(stem, side), b2Add(end, side));
+    draw_line(v, b2Sub(stem, side), b2Sub(end, side));
+
+    // The swingarm pivots below the seat. The coil shortens with the shock.
+    float front = sim->direction * sim->params.chassis_half_width;
+    float seat = sim->params.chassis_half_height;
+    b2Vec2 pivot = b2Body_GetWorldPoint(sim->chassis, (b2Vec2){0, -seat});
+    b2Vec2 top = b2Body_GetWorldPoint(sim->chassis, (b2Vec2){-0.58f * front, seat});
+    b2Vec2 rear = b2Body_GetPosition(sim->wheel_rear);
+    SDL_SetRenderDrawColor(v->renderer, 190, 202, 220, 255);
+    draw_line(v, pivot, rear);
+    b2Vec2 bottom = b2Lerp(pivot, rear, 0.85f);
+    side = b2MulSV(0.055f, b2LeftPerp(b2Normalize(b2Sub(bottom, top))));
+    SDL_SetRenderDrawColor(v->renderer, 255, 108, 72, 255);
+    b2Vec2 previous = top;
+    for (int i = 1; i <= 8; i++) {
+        b2Vec2 point = b2Lerp(top, bottom, i / 8.0f);
+        if (i < 8) {
+            point = b2MulAdd(point, i % 2 ? 1.0f : -1.0f, side);
+        }
+        draw_line(v, previous, point);
+        previous = point;
+    }
+}
+
 static void draw_chassis(const view *v, const veli_sim *sim, float lean)
 {
     b2Vec2 c = b2Body_GetPosition(sim->chassis);
@@ -116,16 +165,14 @@ static void draw_chassis(const view *v, const veli_sim *sim, float lean)
     }
     // The fork follows the axle while the handlebar stays on the chassis.
     float front = hw * sim->direction;
-    b2Vec2 stem = b2Body_GetWorldPoint(sim->chassis, (b2Vec2){front, hh});
+    b2Vec2 stem = b2Body_GetWorldPoint(sim->chassis, (b2Vec2){0.72f * front, hh});
     b2Vec2 bar = b2Body_GetWorldPoint(sim->chassis,
                                       (b2Vec2){0.85f * front, hh + 0.25f});
     b2Vec2 grip = b2Body_GetWorldPoint(sim->chassis,
                                        (b2Vec2){0.55f * front, hh + 0.25f});
-    b2Vec2 tail = b2Body_GetWorldPoint(sim->chassis, (b2Vec2){-front, hh});
-    draw_line(v, b2Body_GetPosition(sim->wheel_front), stem);
-    draw_line(v, b2Body_GetPosition(sim->wheel_rear), tail);
     draw_line(v, stem, bar);
     draw_line(v, bar, grip);
+    draw_suspension(v, sim, stem);
     draw_rider(v, sim, grip, lean);
 }
 
@@ -507,6 +554,33 @@ static void draw_game_over(const view *v, const char *score, bool race_lost)
     draw_centered_text(v, "R  RESTART   J  BIG JUMP", middle + 13 * scale, scale);
 }
 
+static void draw_start_finish_flag(const view *v, const veli_sim *sim, b2Vec2 start)
+{
+    SDL_FPoint p = to_screen(v, start);
+    if (p.x < -40 || p.x > v->width) {
+        return;
+    }
+    start.y = veli_pump_ground(sim, start, start.x);
+    p = to_screen(v, start);
+    int x = (int)lroundf(p.x), y = (int)lroundf(p.y);
+    SDL_SetRenderDrawColor(v->renderer, 255, 215, 90, 255);
+    SDL_RenderDrawLine(v->renderer, x, y, x, y - 110);
+    if (sim->game.phase != VELI_ESCAPED) {
+        SDL_Rect flag = {x + 1, y - 110, 36, 24};
+        SDL_SetRenderDrawColor(v->renderer, 50, 220, 105, 255);
+        SDL_RenderFillRect(v->renderer, &flag);
+        return;
+    }
+    for (int row = 0; row < 4; row++) {
+        for (int col = 0; col < 6; col++) {
+            Uint8 shade = (row + col) % 2 ? 40 : 245;
+            SDL_SetRenderDrawColor(v->renderer, shade, shade, shade, 255);
+            SDL_Rect tile = {x + 1 + col * 6, y - 110 + row * 6, 6, 6};
+            SDL_RenderFillRect(v->renderer, &tile);
+        }
+    }
+}
+
 static void draw_stations(const view *v, const veli_sim *sim)
 {
     float nearest = INFINITY;
@@ -621,6 +695,7 @@ static void render(view *v, const veli_sim *sim, const veli_map *map,
         }
     }
 
+    draw_start_finish_flag(v, sim, map->spawn);
     draw_stations(v, sim);
     SDL_SetRenderDrawColor(v->renderer, 230, 230, 230, 255);
     draw_wheel(v, sim->wheel_rear, sim->params.wheel_radius);
@@ -851,7 +926,7 @@ int main(int argc, char **argv)
         veli_sim_advance(&sim, dt, &in);
 
         b2Vec2 chassis = b2Body_GetPosition(sim.chassis);
-        v.camera = chassis;
+        v.camera = bike_camera(&sim);
         render(&v, &sim, &map, sim.health && !veli_game_in_intro(&sim.game) ? in.lean : 0.0f);
 
         title_timer += dt;
