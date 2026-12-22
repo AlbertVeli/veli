@@ -110,11 +110,27 @@ static void run_case(const veli_params *params, const veli_map *source, b2Vec2 s
         place(&sim, map->turnaround_x - 6, 8);
         ride(&sim, 5, intro_started);
         CHECK(is_evil(&sim) && intro_started(&sim));
-        // LIVE only after the intro has run its course.
-        ride(&sim, VELI_RACE_INTRO_SECONDS - 1, is_live);
-        CHECK(is_evil(&sim));
-        ride(&sim, 2, is_live);
+        double fuel = sim.fuel;
+        CHECK(b2Body_GetPosition(sim.chassis).x == map->turnaround_x);
+        CHECK(sim.direction == -1);
+        veli_sim_switch_direction(&sim);
+        CHECK(sim.direction == -1);
+        for (int count = 3; count > 0; count--) {
+            CHECK(veli_game_countdown(&sim.game) == count);
+            CHECK(veli_game_rival_visible(&sim.game));
+            CHECK(b2Body_GetPosition(sim.chassis).x + VELI_RIVAL_START_GAP == sim.game.rival_x);
+            CHECK(sim.fuel == fuel && is_evil(&sim));
+            ride(&sim, 1, is_live);
+        }
         CHECK(is_live(&sim) && !sim.game.won);
+        CHECK(sim.direction == -1 && sim.fuel == fuel);
+        CHECK(b2Body_GetPosition(sim.chassis).x + VELI_RIVAL_START_GAP == sim.game.rival_x);
+        CHECK(veli_game_rival_visible(&sim.game));
+        b2BodyId bodies[] = {sim.chassis, sim.wheel_front, sim.wheel_rear};
+        for (int i = 0; i < 3; i++) {
+            CHECK(b2LengthSquared(b2Body_GetLinearVelocity(bodies[i])) == 0);
+            CHECK(b2Body_GetAngularVelocity(bodies[i]) == 0);
+        }
     } else {
         place(&sim, map->turnaround_x - 6, 8);
         ride(&sim, 5, is_evil);
@@ -124,11 +140,14 @@ static void run_case(const veli_params *params, const veli_map *source, b2Vec2 s
     // Return: crossing the original start wins in the tunnel flow, or
     // starts LIVE in the older flow.
     sim.fuel = empty ? 0 : 0.5;
-    veli_sim_switch_direction(&sim);
+    if (!map->has_evil_start) {
+        veli_sim_switch_direction(&sim);
+    }
     place(&sim, map->spawn.x + 6, 8);
     ride(&sim, 5, map->has_evil_start ? is_won : is_live);
     CHECK(map->has_evil_start ? sim.game.won && is_live(&sim)
                               : is_live(&sim) && !sim.game.won);
+    CHECK(!veli_game_rival_visible(&sim.game));
     if (map->has_evil_start) {
         // One win only: the empty-tank bonus is paid once, and only when empty.
         CHECK(sim.bonus_count == (empty ? 1u : 0u));

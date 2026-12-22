@@ -173,6 +173,7 @@ static void draw_text(const view *v, const char *text, int x, int y, int scale)
         ['U'] = {17, 17, 17, 17, 17, 17, 14},
         ['V'] = {17, 17, 17, 17, 17, 10, 4},
         ['W'] = {17, 17, 17, 21, 21, 21, 10},
+        ['Z'] = {31, 1, 2, 4, 8, 16, 31},
         ['Y'] = {17, 17, 10, 4, 4, 4, 4},
     };
     for (; *text; text++, x += 6 * scale) {
@@ -243,24 +244,27 @@ static void draw_title_bar(const view *v, const veli_game *game)
                     game->phase_age / TITLE_MORPH_SECONDS);
 }
 
-// Bottom banner: the letters start reversed and swap into place. It stays
-// through the intro and fades just after LIVE begins.
 static void draw_race_banner(const view *v, const veli_game *game)
 {
-    float shown = VELI_RACE_INTRO_SECONDS + 1.0f;
-    if (game->intro_age < 0 || game->intro_age >= shown) {
+    int count = veli_game_countdown(game);
+    if (!count && (!game->has_evil_start || game->phase != VELI_ESCAPED ||
+                   game->phase_age >= BANNER_SECONDS || game->won || game->lost)) {
         return;
     }
-
-    const char *text = "THE RACE IS ON";
-    const char *reversed = "NO SI ECAR EHT";
-    int scale = v->width < 560 ? 2 : 4;
-    float t = SDL_min(1.0f, game->intro_age / TITLE_MORPH_SECONDS);
-    float fade = SDL_min(1.0f, (shown - game->intro_age) / 0.5f);
+    char digit[] = {(char)('0' + count), 0};
+    const char *text = count ? digit : "THE RACE IS ON";
+    int scale = v->width < 560 || v->height < 400 ? 2 : 4;
+    if (count) {
+        scale *= 2;
+    }
+    int y = v->height - 100 - 7 * scale;
+    if (v->height < 400) {
+        y = v->height - 40 - 7 * scale;
+    }
+    float fade = count ? 1 : SDL_min(1.0f, (BANNER_SECONDS - game->phase_age) / 0.5f);
     SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(v->renderer, 255, 80, 90, (Uint8)(255 * fade));
-    draw_morph_text(v, reversed, text, (v->width - text_width(text, scale)) / 2,
-                    v->height - 100 - 7 * scale, scale, t);
+    draw_centered_text(v, text, y, scale);
     SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_NONE);
 }
 
@@ -563,31 +567,39 @@ static void draw_stations(const view *v, const veli_sim *sim)
 
 // The Ghost Rider ignores the terrain: he glides on a straight line between
 // the turnaround and the start, trailing blue flames.
-static void draw_rival(const view *v, const veli_game *game, const veli_map *map)
+static void draw_rival(const view *v, const veli_sim *sim)
 {
-    if (game->phase != VELI_ESCAPED || game->won) {
+    const veli_game *game = &sim->game;
+    if (!veli_game_rival_visible(game)) {
         return;
     }
-    float span = map->turnaround_x - map->spawn.x;
-    float t = span > 0 ? (game->rival_x - map->spawn.x) / span : 0;
-    float wheel = 0.35f;
-    b2Vec2 base = {game->rival_x,
-                   map->spawn.y + (map->turnaround_y - map->spawn.y) * t + wheel};
+    float wheel = VELI_RIVAL_WHEEL_RADIUS;
+    b2Vec2 base = veli_rival_position(sim);
     SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_BLEND);
-    for (int i = 0; i < 6; i++) {
+    bool asleep = game->intro_age < 0;
+    for (int i = 0; !asleep && i < 6; i++) {
         float age = i / 6.0f;
         float flicker = 0.12f * sinf(14 * game->phase_age + 2.1f * i);
         SDL_SetRenderDrawColor(v->renderer, 90, 170, 255, (Uint8)(200 * (1 - age)));
         draw_line(v, (b2Vec2){base.x + 1.0f + 0.9f * i, base.y + 0.5f + flicker},
                   (b2Vec2){base.x + 1.6f + 0.9f * i, base.y + 0.5f - flicker});
     }
-    SDL_SetRenderDrawColor(v->renderer, 150, 215, 255, 255);
-    draw_circle(v, (b2Vec2){base.x - 0.8f, base.y}, wheel);
-    draw_circle(v, (b2Vec2){base.x + 0.8f, base.y}, wheel);
-    draw_line(v, (b2Vec2){base.x - 0.8f, base.y}, (b2Vec2){base.x, base.y + 0.3f});
-    draw_line(v, (b2Vec2){base.x, base.y + 0.3f}, (b2Vec2){base.x + 0.8f, base.y});
-    draw_line(v, (b2Vec2){base.x, base.y + 0.3f}, (b2Vec2){base.x + 0.1f, base.y + 1.0f});
-    draw_circle(v, (b2Vec2){base.x + 0.1f, base.y + 1.25f}, 0.2f);
+    SDL_SetRenderDrawColor(v->renderer, 150, 215, 255, asleep ? 160 : 255);
+    draw_circle(v, (b2Vec2){base.x - VELI_RIVAL_HALF_BASE, base.y}, wheel);
+    draw_circle(v, (b2Vec2){base.x + VELI_RIVAL_HALF_BASE, base.y}, wheel);
+    draw_line(v, (b2Vec2){base.x - VELI_RIVAL_HALF_BASE, base.y}, (b2Vec2){base.x, base.y + 0.3f});
+    draw_line(v, (b2Vec2){base.x, base.y + 0.3f}, (b2Vec2){base.x + VELI_RIVAL_HALF_BASE, base.y});
+    b2Vec2 head = {base.x + 0.1f, base.y + 1.25f};
+    if (asleep) {
+        head.x -= 0.65f;
+        head.y -= 0.45f;
+        SDL_FPoint p = to_screen(v, head);
+        int bob = (int)(3 * sinf(3 * game->phase_age));
+        draw_text(v, "Z", (int)p.x + 6, (int)p.y - 26 + bob, 1);
+        draw_text(v, "Z", (int)p.x + 16, (int)p.y - 43 + bob, 2);
+    }
+    draw_line(v, (b2Vec2){base.x, base.y + 0.3f}, (b2Vec2){head.x, head.y - 0.2f});
+    draw_circle(v, head, 0.2f);
     SDL_SetRenderDrawBlendMode(v->renderer, SDL_BLENDMODE_NONE);
 }
 
@@ -614,7 +626,7 @@ static void render(view *v, const veli_sim *sim, const veli_map *map,
     draw_wheel(v, sim->wheel_rear, sim->params.wheel_radius);
     draw_wheel(v, sim->wheel_front, sim->params.wheel_radius);
     draw_chassis(v, sim, lean);
-    draw_rival(v, &sim->game, map);
+    draw_rival(v, sim);
     draw_bonus(v, sim);
     draw_title_bar(v, &sim->game);
     draw_evil_taunt(v, &sim->game);
@@ -840,7 +852,7 @@ int main(int argc, char **argv)
 
         b2Vec2 chassis = b2Body_GetPosition(sim.chassis);
         v.camera = chassis;
-        render(&v, &sim, &map, sim.health ? in.lean : 0.0f);
+        render(&v, &sim, &map, sim.health && !veli_game_in_intro(&sim.game) ? in.lean : 0.0f);
 
         title_timer += dt;
         if (title_timer >= 0.25) {

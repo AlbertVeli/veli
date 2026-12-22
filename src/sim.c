@@ -187,7 +187,9 @@ bool veli_sim_init(veli_sim *sim, const veli_params *params,
         b2DestroyWorld(sim->world);
         return false;
     }
-    veli_game_reset(&sim->game, spawn.x, max_x);
+    // Keep the implicit turnaround inside the automatic stopping point.
+    float inset = params->chassis_half_width + VELI_EDGE_STOP_GAP + 1.0f;
+    veli_game_reset(&sim->game, spawn.x, max_x - fminf(inset, (max_x - spawn.x) * 0.5f));
     create_bike(sim, spawn, spawn_angle);
     return true;
 }
@@ -228,6 +230,8 @@ bool veli_sim_init_map(veli_sim *sim, const veli_params *params,
     // The jump shortcut changes the checkpoint only.
     veli_game_reset(&sim->game, map->spawn.x, map->turnaround_x);
     if (map->has_evil_start) {
+        sim->rival_start_y = map->turnaround_y;
+        sim->rival_finish_y = map->spawn.y;
         veli_game_set_evil_start(&sim->game, map->evil_start_x,
                                  map->rival_speed ? map->rival_speed : VELI_RIVAL_DEFAULT_SPEED);
     }
@@ -269,7 +273,7 @@ void veli_sim_destroy(veli_sim *sim)
     sim->world = b2_nullWorldId;
 }
 
-void veli_sim_switch_direction(veli_sim *sim)
+static void reverse_bike(veli_sim *sim)
 {
     sim->direction = -sim->direction;
     b2BodyId wheel = sim->wheel_rear;
@@ -281,6 +285,13 @@ void veli_sim_switch_direction(veli_sim *sim)
     b2Vec2 rear = sim->checkpoint.rear;
     sim->checkpoint.rear = sim->checkpoint.front;
     sim->checkpoint.front = rear;
+}
+
+void veli_sim_switch_direction(veli_sim *sim)
+{
+    if (!veli_game_in_intro(&sim->game)) {
+        reverse_bike(sim);
+    }
 }
 
 static bool interacting(const b2ContactData *contacts, int count)
@@ -414,6 +425,60 @@ static bool blocked(const veli_sim *sim, b2ShapeProxy proxy)
     return hit;
 }
 
+b2Vec2 veli_rival_position(const veli_sim *sim)
+{
+    const veli_game *g = &sim->game;
+    float span = g->turnaround_x + VELI_RIVAL_START_GAP - g->start_x;
+    float t = (g->rival_x - g->start_x) / span;
+    float y = sim->rival_finish_y + (sim->rival_start_y - sim->rival_finish_y) * t;
+    return (b2Vec2){g->rival_x, y + VELI_RIVAL_WHEEL_RADIUS};
+}
+
+static bool check_player(b2ShapeId shape, void *context)
+{
+    if (b2Body_GetType(b2Shape_GetBody(shape)) == b2_dynamicBody) {
+        *(bool *)context = true;
+        return false;
+    }
+    return true;
+}
+
+// Query the chopper and rider together as one contact, without applying an
+// impulse. The player's wheels, chassis and helmet can all overlap at once.
+static bool rival_contact(const veli_sim *sim)
+{
+    b2Vec2 p = veli_rival_position(sim);
+    b2Vec2 bike[] = {{p.x - VELI_RIVAL_HALF_BASE, p.y}, {p.x + VELI_RIVAL_HALF_BASE, p.y}};
+    b2Vec2 rider[] = {{p.x, p.y + 0.3f}, {p.x + 0.1f, p.y + 1.25f}};
+    bool hit = false;
+    b2ShapeProxy proxy = b2MakeProxy(bike, 2, VELI_RIVAL_WHEEL_RADIUS);
+    b2World_OverlapShape(sim->world, b2Pos_zero, &proxy, b2DefaultQueryFilter(), check_player, &hit);
+    if (!hit) {
+        proxy = b2MakeProxy(rider, 2, 0.2f);
+        b2World_OverlapShape(sim->world, b2Pos_zero, &proxy, b2DefaultQueryFilter(), check_player, &hit);
+    }
+    return hit;
+}
+
+// Require 100 ms of uninterrupted separation. Every overlap restarts the
+// timer, even when it lasts several seconds or briefly flickers off.
+static bool hit_rival(veli_sim *sim)
+{
+    if (!sim->game.has_evil_start || sim->game.phase != VELI_ESCAPED ||
+        sim->game.won || sim->game.lost) {
+        return false;
+    }
+    if (rival_contact(sim)) {
+        bool new_hit = sim->rival_clear_steps_left == 0;
+        sim->rival_clear_steps_left = (unsigned int)ceilf(sim->params.physics_hz / 10.0f);
+        return new_hit;
+    }
+    if (sim->rival_clear_steps_left) {
+        sim->rival_clear_steps_left--;
+    }
+    return false;
+}
+
 static bool recover_bike(veli_sim *sim)
 {
     const veli_params *p = &sim->params;
@@ -543,6 +608,7 @@ static void respawn(veli_sim *sim)
     sim->refueling = false;
     sim->flips_blocked = false;
     sim->air_rotation = 0;
+    sim->rival_clear_steps_left = 0;
     sim->touching_roof = false;
     sim->last_wall_hit_step = 0;
     sim->inverted_steps = 0;
@@ -597,7 +663,8 @@ static bool stopped_at_pump(const veli_sim *sim, b2Vec2 pos)
 // can't flip the bike over. Only active with one wheel in the air.
 static void apply_balance_catch(const veli_sim *sim)
 {
-    const float start = 1.0f; // radians, about 57 degrees
+    const veli_params *p = &sim->params;
+    float start = p->catch_angle;
     float angle = b2Rot_GetAngle(b2Body_GetRotation(sim->chassis));
     if (fabsf(angle) <= start) {
         return;
@@ -609,8 +676,9 @@ static void apply_balance_catch(const veli_sim *sim)
         return;
     }
     float over = fabsf(angle) - start;
-    float torque = 6500.0f * over + 800.0f * b2Body_GetAngularVelocity(sim->chassis) * copysignf(1, angle);
-    torque = b2ClampFloat(torque, 0, 3000.0f);
+    float rate = b2Body_GetAngularVelocity(sim->chassis) * copysignf(1, angle);
+    float torque = p->catch_stiffness * over + p->catch_damping * rate;
+    torque = b2ClampFloat(torque, 0, p->catch_max_torque);
     b2Body_ApplyTorque(sim->chassis, -copysignf(torque, angle), true);
 }
 
@@ -674,9 +742,21 @@ static void apply_edge_brake(const veli_sim *sim, veli_input *in)
         float fraction = 1.0f;
         b2World_CastRay(sim->world, pos, (b2Vec2){VELI_EDGE_SENSE_RANGE, 0},
                         b2DefaultQueryFilter(), wall_callback, &fraction);
-        distance = fminf(distance, fraction * VELI_EDGE_SENSE_RANGE);
+        if (fraction < 1.0f) {
+            distance = fminf(distance, fraction * VELI_EDGE_SENSE_RANGE);
+        }
     }
     float room = distance - sim->params.chassis_half_width - VELI_EDGE_STOP_GAP;
+    // A mapped line can lie inside the usual stopping gap. Allow a slow crossing.
+    const veli_game *game = &sim->game;
+    if (vx > 0 && x < game->turnaround_x && game->turnaround_x <= x + distance &&
+        game->intro_age < 0 &&
+        (game->phase == VELI_EXPLORE || game->has_evil_start)) {
+        room = fmaxf(room, game->turnaround_x - x);
+    } else if (vx < 0 && x > game->start_x && !game->won &&
+               game->phase == (game->has_evil_start ? VELI_ESCAPED : VELI_RETURN_TRIP)) {
+        room = fmaxf(room, x - game->start_x);
+    }
     float limit = sqrtf(2.0f * VELI_EDGE_DECEL * fmaxf(room, 0.0f));
     float excess = fabsf(vx) - limit;
     if (excess > 0 && (edge - x) * vx > 0) {
@@ -693,6 +773,11 @@ void veli_sim_step(veli_sim *sim, const veli_input *input)
     const veli_input *in = &driven;
 
     if (!sim->health) {
+        return;
+    }
+    if (veli_game_in_intro(&sim->game)) {
+        float x = sim->game.turnaround_x;
+        veli_game_update(&sim->game, x, x, 1.0f / p->physics_hz);
         return;
     }
     if (B2_IS_NON_NULL(sim->helmet)) {
@@ -764,6 +849,12 @@ void veli_sim_step(veli_sim *sim, const veli_input *input)
     bool damage = wall || (roof && !sim->touching_roof) ||
                   (inverted && !sim->inverted_damaged);
     sim->inverted_damaged |= inverted;
+    bool was_won = sim->game.won;
+    // A fatal terrain impact on the last life ends the run before the finish.
+    if (!damage || sim->health > VELI_DAMAGE || sim->lives > 1) {
+        veli_game_update(&sim->game, previous_x, pos.x, 1.0f / p->physics_hz);
+        damage |= hit_rival(sim);
+    }
     if (damage) {
         sim->health -= VELI_DAMAGE;
         if (sim->health <= 0) {
@@ -772,8 +863,20 @@ void veli_sim_step(veli_sim *sim, const veli_input *input)
     }
     update_score(sim, airborne, before);
     if (sim->health) {
-        bool was_won = sim->game.won;
-        veli_game_update(&sim->game, previous_x, pos.x, 1.0f / p->physics_hz);
+        if (veli_game_in_intro(&sim->game)) {
+            if (sim->direction > 0) {
+                reverse_bike(sim);
+            }
+            // Remove this step's overshoot without changing the suspension pose.
+            float dx = sim->game.turnaround_x - pos.x;
+            b2BodyId bodies[] = {sim->chassis, sim->wheel_front, sim->wheel_rear};
+            for (int i = 0; i < 3; i++) {
+                b2Transform t = b2Body_GetTransform(bodies[i]);
+                t.p.x += dx;
+                reset_body(bodies[i], t.p, t.q);
+            }
+            sim->refueling = false;
+        }
         if (sim->game.won && !was_won && sim->fuel <= 0) {
             award_bonus(sim, VELI_BONUS_EMPTY_TANK);
         }

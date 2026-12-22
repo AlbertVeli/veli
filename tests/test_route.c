@@ -26,7 +26,6 @@ static int failures;
 
 typedef struct ride {
     bool upper;
-    bool turned;
     bool refueled, stopping, in_stop;
     int stops;
     int hp, lives;
@@ -42,7 +41,7 @@ static veli_input drive(ride *r, veli_sim *sim, const veli_map *map, unsigned lo
     veli_input in = {0};
     float x = b2Body_GetPosition(sim->chassis).x;
     float v = forward_speed(sim);
-    if (!r->turned) {
+    if (sim->game.phase != VELI_ESCAPED) {
         if (r->upper) {
             bool brake = step >= 5 * 120 && step < 5.125f * 120;
             in.throttle = !brake && (x < 65 || (x > 77 && x < 90) || (x > 114 && v < (x > 225 ? 4 : 8)));
@@ -55,14 +54,6 @@ static veli_input drive(ride *r, veli_sim *sim, const veli_map *map, unsigned lo
         }
         if (x > 225 && v > 4) {
             in.brake = 1;
-        }
-        if (sim->game.intro_age >= 0) {
-            in.throttle = 0;
-            in.brake = 1;
-            if (fabsf(v) < 0.3f) {
-                veli_sim_switch_direction(sim);
-                r->turned = true;
-            }
         }
         return in;
     }
@@ -125,7 +116,7 @@ int main(int argc, char **argv)
                    i / params.physics_hz, pos.x, before, sim.game.phase,
                    100 * sim.fuel, sim.lives, sim.health);
         }
-        if (pos.x >= 100 && pos.x < 100.5f && !r.turned) {
+        if (pos.x >= 100 && pos.x < 100.5f && sim.direction > 0) {
             high_at_100 = pos.y > 16;
             low_at_100 = pos.y < 12;
         }

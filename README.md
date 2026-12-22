@@ -27,6 +27,9 @@ CMake looks for SDL2 and cJSON through pkg-config first and falls back
 to their CMake packages. The bundled Box2D build also configures a C++
 compiler. VELI itself is C17.
 
+Game sprites will use 24-bit BMP files loaded directly by SDL2 with
+`SDL_LoadBMP`. SDL2_mixer is planned for audio and is not required yet.
+
 ### Box2D
 
 The default build compiles the pinned Box2D 3.x source in `external/box2d`
@@ -44,6 +47,11 @@ git submodule update --init --recursive
 ```
 
 ## Build and test
+
+GitHub Actions runs the [build and test workflow](.github/workflows/ci.yml)
+on pushes to `main` and pull requests. It builds Release and runs CTest on
+Linux (GCC and Clang), macOS (Apple Clang) and Windows (MSVC). You can also
+run it manually from the Actions tab.
 
 From a POSIX shell, run:
 
@@ -157,9 +165,16 @@ on the ground, the bike automatically flips upright in place when there is enoug
 ### Turnaround and scoring
 
 **VELI** changes to **EVIL** when you enter the tunnel at the end of the map
-(the `evil_start` marker). At the far end (the turnaround), THE RACE IS ON
-appears at the bottom and, after a short pause of 4 seconds, EVIL changes to
-**LIVE**. At LIVE the Ghost Rider, a blue chopper trailing flames, sets off from the turnaround at 8 m/s (map property `rival_speed`, 1 to 100) and ignores the terrain. If he crosses the start line before you, the race is lost (RACE LOST screen). A tie in one step goes to you. Crossing the original start line first in LIVE shows THE RACE IS WON (with an empty tank it adds 1000 bonus points, like a stunt) and the title changes to **VICTORY**; R or J starts over at VELI. Maps
+(the `evil_start` marker). The Ghost Rider sleeps at the far end.
+Reaching him wakes him and turns your bike toward the exit immediately.
+Both riders stay still during **3, 2, 1**, one second per number. Controls
+are locked and fuel stays unchanged. When **THE RACE IS ON** appears, the
+title changes to **LIVE** and both riders start from rest. The Ghost Rider
+starts on the tunnel floor 2.5 m to your right. Touching him during the
+race costs 25 HP once. You must stay clear of him for at least 100 ms
+before another collision can cost health.
+The Ghost Rider, a blue chopper
+trailing flames, accelerates to 8 m/s (map property `rival_speed`, 1 to 100) and ignores the terrain. If he crosses the start line before you, the race is lost (RACE LOST screen). A tie in one step goes to you. Crossing the original start line first in LIVE shows THE RACE IS WON (with an empty tank it adds 1000 bonus points, like a stunt) and the title changes to **VICTORY**; R or J starts over at VELI. Maps
 without an `evil_start` marker keep the older flow: EVIL at the turnaround and
 LIVE at the start line. Press Space to turn the bike yourself. R and J both reset the run
 to VELI. Starting with J leaves the return line at the original start.
@@ -231,11 +246,13 @@ suspension limit cannot exceed the upper limit.
 
 The default bike, Zedexaki, is read at startup from `assets/bikes/zedexaki.json`
 before `--config`, so a config file can still override it. Its `fork`, `shock`,
-`brakes` and `engine` sections map to these parameters:
+`balance`, `brakes` and `engine` sections map to these parameters:
 `fork_*` (front) and `shock_*` (rear) each take `hertz`, `damping`, `lower`
 (extension) and `upper` (compression) values, `brake_torque_front` and
 `brake_torque_rear` set the brakes, and `motor_speed`, `motor_torque` and
-`tank_seconds` describe the engine. Larger travel and softer springs make
+`tank_seconds` describe the engine. The `balance` section controls the wheelie
+and stoppie catch with `angle` (radians), `stiffness`, `damping` and `max_torque`
+(the corresponding config keys start with `catch_`). Larger travel and softer springs make
 wheelies and stoppies harder, so retest the jumps and the cave routes after
 changing them.
 
@@ -286,7 +303,7 @@ Set each gameplay object's class as follows.
 | `wall` | polyline | Rock on the right of the drawing direction, or the `solid` property (`left`/`right`) |
 | `rock` | polygon | Solid inside. Helmet hits on the underside cost health. |
 | `hollow` | polygon | Solid outside, for chambers. Helmet hits on the ceiling cost health. |
-| `spawn`, `jump_spawn`, `turnaround`, `evil_start`, `fuel_station` | point | Start, J start, THE RACE IS ON line, optional EVIL line at the tunnel entrance (x only) and pumps |
+| `spawn`, `jump_spawn`, `turnaround`, `evil_start`, `fuel_station` | point | Start, J start, player turnaround at floor level, optional EVIL line at the tunnel entrance (x only) and pumps |
 
 [assets/maps/test-cave.tmj](assets/maps/test-cave.tmj) is an editable
 example with a 12-second tank. Take the first 11 m gap at speed to reach

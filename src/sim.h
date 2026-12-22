@@ -60,6 +60,8 @@ typedef struct veli_sim {
     unsigned int bonus_points, bonus_count;
     unsigned long last_bonus_step;
     veli_bonus last_bonus;
+    float rival_start_y, rival_finish_y;
+    unsigned int rival_clear_steps_left;
     bool touching_roof;
     unsigned long last_wall_hit_step;
     b2ShapeId helmet;
@@ -93,6 +95,11 @@ void veli_sim_destroy(veli_sim *sim);
 
 void veli_sim_add_roof(veli_sim *sim, b2Segment roof);
 b2Circle veli_helmet(const veli_sim *sim, float lean);
+
+#define VELI_RIVAL_WHEEL_RADIUS 0.35f
+#define VELI_RIVAL_HALF_BASE 0.8f
+// Midpoint between the Ghost Rider's wheel centres.
+b2Vec2 veli_rival_position(const veli_sim *sim);
 
 // Swap the wheel roles without changing position or momentum.
 void veli_sim_switch_direction(veli_sim *sim);

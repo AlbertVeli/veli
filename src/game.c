@@ -13,6 +13,7 @@ void veli_game_reset(veli_game *game, float start_x, float turnaround_x)
 
 void veli_game_set_evil_start(veli_game *game, float evil_start_x, float rival_cruise)
 {
+    game->rival_x = game->turnaround_x + VELI_RIVAL_START_GAP;
     game->rival_cruise = rival_cruise;
     game->has_evil_start = true;
     game->evil_start_x = evil_start_x;
@@ -27,9 +28,6 @@ static void advance(veli_game *game)
 {
     game->phase++;
     game->phase_age = 0;
-    if (game->phase == VELI_ESCAPED) {
-        game->rival_x = game->turnaround_x;
-    }
 }
 
 // Fraction of the step at which x1 -> x2 reaches the line, or 2 if it does not.
@@ -43,7 +41,8 @@ static void update_tunnel_flow(veli_game *game, float previous_x, float x, float
     game->phase_age += dt;
     if (game->phase == VELI_EXPLORE && crossed_right(previous_x, x, game->evil_start_x)) {
         advance(game);
-    } else if (game->phase == VELI_RETURN_TRIP) {
+    }
+    if (game->phase == VELI_RETURN_TRIP) {
         if (game->intro_age < 0 && crossed_right(previous_x, x, game->turnaround_x)) {
             game->intro_age = 0;
         } else if (game->intro_age >= 0) {
@@ -53,7 +52,6 @@ static void update_tunnel_flow(veli_game *game, float previous_x, float x, float
             advance(game);
         }
     } else if (game->phase == VELI_ESCAPED) {
-        game->intro_age += dt;
         if (game->won) {
             game->won_age += dt;
         } else if (!game->lost) {

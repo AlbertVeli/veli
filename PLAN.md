@@ -24,9 +24,10 @@ Bike settings (fork, shock, brakes, engine) load from `assets/bikes/zedexaki.jso
 
 Each map ends in a narrow tunnel of about 4 m height. An optional `evil_start`
 point at its entrance starts EVIL. At the far end (the `turnaround` point)
-THE RACE IS ON appears, LIVE follows after 4 seconds, and crossing the start
+the sleeping Ghost Rider wakes and the bike turns toward the exit. After
+3, 2, 1, THE RACE IS ON appears with LIVE. Crossing the start
 again shows THE RACE IS WON and the VICTORY title. A basic Ghost Rider (debug
-graphics, constant speed along a straight line, no shortcut) now races the
+graphics, acceleration to cruising speed along a straight line, no shortcut) now races the
 player and can win. Per-cave tuning is still open. Maps without `evil_start` keep the older flow, with EVIL
 at the turnaround and LIVE at the start line. The rest of the race
 sequence below is still to do.
@@ -163,8 +164,8 @@ triggers checkpoint recovery without activating the ragdoll.
 ### The race, using debug graphics
 
 **Status.** The tunnels exist in all three maps. `evil_start` is currently a
-point (x only), the banner and LIVE timing are in place, and the rival,
-loss and the shortcut are still open. Steps 4.1 to 4.4 are partly done as
+point (x only). The banner, simultaneous start, straight-line rival and
+race loss are implemented. The shortcut and loss scene remain open. Steps 4.1 to 4.4 are partly done as
 described in each row.
 
 Draw the final tunnel separately for each cave. Its length, slope and
@@ -187,14 +188,17 @@ events so the race also works in silence.
 | --- | --- | --- | --- |
 | 4.1 | **MVP** | *Partly done:* an `evil_start` point loads, is validated and is documented. Replace it with the rectangle described above. Document it in the Tiled map guide. | Verify bounds at two map scales. Reject duplicates, rotation and nonpositive dimensions. Load an existing unmarked map unchanged. |
 | 4.2 | **MVP** | *Partly done:* EVIL follows the point marker (unit test `test_tunnel_flow`). Show **VELI** until the chassis first enters `evil_start` on the outward trip. Test the full movement segment each step so a fast bike cannot skip the trigger. | Move the marker between two maps and verify EVIL follows it. Pass through a parallel tunnel at the same x without triggering it. Cross at speed, retreat and re-enter. The rival stays asleep and the cue fires once per run. |
-| 4.3 | **MVP** | *Partly done:* the banner shows at the turnaround. Touching the rival wakes him and shows **THE RACE IS ON**. | Stop just short, then touch and remain in contact. Expect one awakening. |
-| 4.4 | **MVP** | *Partly done:* LIVE follows after a fixed 4 s intro (music is not implemented). Show **LIVE** as soon as the announcement ends. Start the return race together. *Done:* the rival starts at LIVE. | Check that the player can turn around and that LIVE appears before leaving the tunnel, even with audio disabled. |
+| 4.3 | **MVP** | Show the sleeping rival at the turnaround. Reaching him wakes him, turns the bike and starts the countdown. | Stop just short, then touch and remain in contact. Expect one awakening. |
+| 4.4 | **MVP** | Freeze both riders during **3, 2, 1**. Show **LIVE** and **THE RACE IS ON** together when the countdown ends. | Verify both riders start from rest at the turnaround, even with throttle held and audio disabled. |
 | 4.5 | **MVP** | Give the Ghost Rider a shortcut through solid rock on the way back to the entrance. | Place a rock wall and a moving obstacle across the shortcut. Verify that the player must take the passage around the wall while the Ghost Rider passes through both without slowing down, taking damage or using fuel. |
 | 4.6 | **MVP** | Resolve the race at the entrance. The player's win already shows THE RACE IS WON and the **VICTORY** title, with a bonus for an empty tank. *Partly done:* the rival finishing first ends the run (RACE LOST) and ties go to the player; `test_rival` covers both crossing orders. Still open: pending-respawn cancellation and the loss scene. | Force each rider to finish first in separate runs. Check final score, loss, restart and cleared race state. |
 
 #### Chase rules
 
-Start both riders together at LIVE. The player must follow the cave
+Start both riders together at LIVE with the Ghost Rider 2.5 m to the
+right of the player on the tunnel floor. Contact during the race costs
+25 HP once. Require 100 ms of continuous separation before another hit.
+The player must follow the cave
 passages, while the Ghost Rider can take shortcuts through solid rock.
 
 The Ghost Rider accelerates from rest to a constant cruising speed.
@@ -218,7 +222,8 @@ and a tie in a single step.
 
 Use SDL2 directly. Start with a 320 × 180 logical canvas and integer
 nearest-neighbor scaling. Keep several passages visible at once. Use
-24-bit BMP sprites with a reserved transparency color and a bitmap font.
+24-bit BMP sprites loaded with SDL_LoadBMP, a reserved transparency color
+and a bitmap font.
 Keep source art separate from exported files in `assets/sprites/`.
 
 | Step | Scope | Work | Separate check |
@@ -237,13 +242,12 @@ Keep source art separate from exported files in `assets/sprites/`.
 
 Compose in Logic Pro. SID-inspired synths are an artistic choice in the
 session. Export finished MP3 tracks to `assets/music/` and retain lossless
-masters for editing. Play WAV effects through SDL2 and decode MP3 with a
-small decoder such as `minimp3`. Review its license before inclusion.
-Keep the build independent of SDL2_image, SDL2_ttf, SDL2_mixer and libsidplayfp.
+masters for editing. Use SDL2_mixer for WAV effects and MP3 music.
+Keep SDL2 and SDL2_mixer as the only SDL dependencies.
 
 | Step | Scope | Work | Separate check |
 | --- | --- | --- | --- |
-| 6.1 | **MVP** | Establish the minimal build and SDL2 audio output. | Build without the four optional libraries. Start with and without an audio device. |
+| 6.1 | **MVP** | Add SDL2_mixer to CMake and CI and initialize audio. | Verify MP3 support and start with and without an audio device. |
 | 6.2 | **MVP** | Mix WAV effects with independent effects and music volume. | Overlap two sounds, mute each channel separately and check for clipping. |
 | 6.3 | **MVP** | Synthesize engine pitch and load, then add engine braking, exhaust pops, chain, tires, suspension and cave echo individually. | Replay acceleration, coasting and landing. Listen to each layer alone and compare with the combined mix. |
 | 6.4 | **MVP** | Give the chopper a slow, deep engine pulse. | With the screen hidden, distinguish an approaching rival from one falling behind. |
@@ -256,8 +260,8 @@ Keep the build independent of SDL2_image, SDL2_ttf, SDL2_mixer and libsidplayfp.
 | Start screen | `title.mp3` | Loop until the run starts. |
 | VELI | `explore.mp3` | Background music during exploration. |
 | EVIL | `evil.mp3` | Fade to a sparse, ominous tunnel theme. |
-| First contact | `awakening.mp3` | Play once with THE RACE IS ON. |
-| LIVE | `live.mp3` | Start the chase theme immediately after the announcement. |
+| First contact | `awakening.mp3` | Play once at the start of the countdown. |
+| LIVE | `live.mp3` | Start the chase theme with THE RACE IS ON. |
 | Escape | `escaped.mp3` | Play the victory cue once. |
 | Defeat | `gameover.mp3` | Play the loss cue once. |
 

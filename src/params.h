@@ -37,6 +37,10 @@
     X(motor_torque, 450.0f, 0, 100000, "rear wheel maximum motor torque, N*m")         \
     X(brake_torque_front, 450.0f, 0, 100000, "maximum front brake torque, N*m")        \
     X(brake_torque_rear, 450.0f, 0, 100000, "maximum rear brake torque, N*m")          \
+    X(catch_angle, 1.0f, 0, 3.141593, "balance catch engagement angle, rad")           \
+    X(catch_stiffness, 5200.0f, 0, 100000, "balance catch restoring torque, N*m/rad")  \
+    X(catch_damping, 680.0f, 0, 100000, "balance catch damping, N*m*s/rad")            \
+    X(catch_max_torque, 2700.0f, 0, 100000, "balance catch maximum torque, N*m")       \
     X(air_torque, 90.0f, 0, 100000, "chassis torque from lean input in the air, N*m")  \
     X(severe_impact_speed, 12.0f, 4.01, 1000, "flip cutoff for impacts, m/s")         \
     X(glide_strength, 0.95f, 0, 1, "fraction of gravity cancelled upside down")        \

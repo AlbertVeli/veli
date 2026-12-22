@@ -487,10 +487,31 @@ static void test_edge_brake(int direction, bool wall)
     float end = wall ? 100 : 150;
     CHECK(x > end - 30 && x + p.chassis_half_width < end - 1);
     CHECK(sim.health == VELI_MAX_HEALTH && sim.lives == VELI_MAX_LIVES);
+    if (!wall && direction > 0) {
+        CHECK(sim.game.phase == VELI_RETURN_TRIP);
+    }
     // Turning around and riding away is unaffected.
     veli_sim_switch_direction(&sim);
     run(&sim, 2, (veli_input){.throttle = 1});
     CHECK(direction * b2Body_GetLinearVelocity(sim.chassis).x < -3);
+    veli_sim_destroy(&sim);
+}
+
+// Both markers sit inside the normal stopping gap.
+static void test_edge_markers(void)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    veli_sim sim;
+    b2Vec2 flat[] = {{-20, 0}, {20, 0}};
+    CHECK(veli_sim_init(&sim, &p, flat, 2, (b2Vec2){0, 1}, 0));
+    veli_game_reset(&sim.game, -18.5f, 18.5f);
+    run(&sim, 10, (veli_input){.throttle = 1});
+    CHECK(sim.game.phase == VELI_RETURN_TRIP);
+    veli_sim_switch_direction(&sim);
+    run(&sim, 12, (veli_input){.throttle = 1});
+    CHECK(sim.game.phase == VELI_ESCAPED);
+    CHECK(sim.health == VELI_MAX_HEALTH && sim.lives == VELI_MAX_LIVES);
     veli_sim_destroy(&sim);
 }
 
@@ -790,14 +811,19 @@ static void test_tunnel_flow(void)
     veli_game g;
     veli_game_reset(&g, 0, 100);
     veli_game_set_evil_start(&g, 60, 12);
-    veli_game_update(&g, 50, 100, 0.1f);
+    CHECK(veli_game_rival_visible(&g) && g.rival_x == 102.5f && g.rival_speed == 0);
+    CHECK(veli_game_countdown(&g) == 0);
+    veli_game_update(&g, 50, 99, 0.1f);
     CHECK(g.phase == VELI_RETURN_TRIP && g.intro_age < 0);
-    veli_game_update(&g, 100, 100, 1);
-    veli_game_update(&g, 90, 101, 1);
-    CHECK(g.phase == VELI_RETURN_TRIP && g.intro_age == 0);
-    veli_game_update(&g, 101, 99, VELI_RACE_INTRO_SECONDS - 0.5f);
-    CHECK(g.phase == VELI_RETURN_TRIP);
-    veli_game_update(&g, 99, 98, 1);
+    CHECK(veli_game_rival_visible(&g) && g.rival_x == 102.5f);
+    veli_game_update(&g, 99, 100, 0.1f);
+    for (int digit = 3; digit > 0; digit--) {
+        CHECK(veli_game_countdown(&g) == digit);
+        veli_game_update(&g, 100, 100, 0.75f);
+        CHECK(veli_game_countdown(&g) == digit && g.rival_x == 102.5f);
+        veli_game_update(&g, 100, 100, 0.25f);
+    }
+    CHECK(veli_game_countdown(&g) == 0);
     CHECK(g.phase == VELI_ESCAPED && !g.won);
     veli_game_update(&g, 1, 0, 0.1f);
     CHECK(g.won);
@@ -809,7 +835,7 @@ static veli_game racing_game(void)
     veli_game_reset(&g, 0, 100);
     veli_game_set_evil_start(&g, 60, 10);
     veli_game_update(&g, 50, 100, 0.1f);
-    veli_game_update(&g, 99, 101, 0.1f);
+    CHECK(veli_game_countdown(&g) == 3); // Both markers crossed in one step.
     veli_game_update(&g, 101, 101, VELI_RACE_INTRO_SECONDS);
     return g;
 }
@@ -818,9 +844,9 @@ static void test_rival(void)
 {
     // The rival speeds up from rest and never outruns his cruising speed.
     veli_game g = racing_game();
-    CHECK(g.phase == VELI_ESCAPED && g.rival_x == 100 && g.rival_speed == 0);
+    CHECK(g.phase == VELI_ESCAPED && g.rival_x == 102.5f && g.rival_speed == 0);
     veli_game_update(&g, 101, 101, 1);
-    CHECK(fabsf(g.rival_speed - VELI_RIVAL_ACCEL) < 1e-4f && g.rival_x < 100);
+    CHECK(fabsf(g.rival_speed - VELI_RIVAL_ACCEL) < 1e-4f && g.rival_x < 102.5f);
     for (int i = 0; i < 2; i++) {
         veli_game_update(&g, 101, 101, 1);
     }
@@ -857,6 +883,54 @@ static void test_rival(void)
     g.rival_speed = 10;
     veli_game_update(&g, 0.5f, -0.5f, 0.1f);
     CHECK(g.won && !g.lost);
+}
+
+static void test_rival_damage(float hz)
+{
+    veli_params p;
+    veli_params_defaults(&p);
+    p.physics_hz = hz;
+    veli_sim sim;
+    b2Vec2 flat[] = {{-50, 0}, {50, 0}};
+    CHECK(veli_sim_init(&sim, &p, flat, 2, (b2Vec2){10, 1}, 0));
+    veli_input idle = {0};
+    run(&sim, 1, idle);
+    // Hold the ghost stationary to control contact duration exactly.
+    sim.game = racing_game();
+    sim.game.rival_cruise = 0;
+    sim.game.rival_x = 10;
+    sim.game.phase = VELI_RETURN_TRIP;
+    sim.game.intro_age = 0;
+    run(&sim, 3, idle);
+    CHECK(sim.health == 100 && sim.game.phase == VELI_ESCAPED);
+    run(&sim, 4, idle);
+    CHECK(sim.health == 75 && sim.lives == VELI_MAX_LIVES);
+
+    int clear_steps = (int)ceilf(hz * 0.1f);
+    for (int repeat = 0; repeat < 2; repeat++) {
+        sim.game.rival_x = 15;
+        for (int i = 1; i < clear_steps; i++) {
+            veli_sim_step(&sim, &idle);
+        }
+        sim.game.rival_x = 10;
+        veli_sim_step(&sim, &idle);
+        CHECK(sim.health == 75);
+    }
+    // Same x but a different passage is also separation.
+    sim.rival_start_y = sim.rival_finish_y = 5;
+    for (int i = 0; i < clear_steps; i++) {
+        veli_sim_step(&sim, &idle);
+    }
+    sim.rival_start_y = sim.rival_finish_y = 0;
+    veli_sim_step(&sim, &idle);
+    CHECK(sim.health == 50);
+    run(&sim, 1, idle);
+    CHECK(sim.health == 50);
+    sim.game.won = true;
+    sim.rival_clear_steps_left = 0;
+    run(&sim, 1, idle);
+    CHECK(sim.health == 50);
+    veli_sim_destroy(&sim);
 }
 
 static void drop_bike(veli_sim *sim)
@@ -1157,6 +1231,7 @@ static void test_default_bike(const char *path)
     bike.fork_lower = bike.shock_lower = -1;
     bike.fork_upper = bike.shock_upper = 1;
     bike.brake_torque_front = bike.brake_torque_rear = 1;
+    bike.catch_angle = bike.catch_stiffness = bike.catch_damping = bike.catch_max_torque = 0;
     bike.motor_speed = bike.motor_torque = bike.tank_seconds = 1;
     char err[256];
     CHECK(veli_bike_load(&bike, path, err, sizeof err));
@@ -1224,6 +1299,7 @@ int main(int argc, char **argv)
         test_edge_brake(direction, false);
     }
     test_edge_brake(1, true);
+    test_edge_markers();
     test_switch_direction();
     test_demo_jump(0, 34, 72, 0.5f);
     test_demo_jump(0, 178, 246, 2.0f);
@@ -1238,6 +1314,8 @@ int main(int argc, char **argv)
     test_game_phases();
     test_tunnel_flow();
     test_rival();
+    test_rival_damage(60);
+    test_rival_damage(120);
     test_wheelie_bumps();
     test_empty_finish();
     test_checkpoint();
